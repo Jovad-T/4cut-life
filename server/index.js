@@ -12,8 +12,16 @@ import { renderFallbackShareHtml } from './sharePage.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 4000);
+const SESSION_TTL_MINUTES = Math.max(5, Number(process.env.SESSION_TTL_MINUTES || 30));
 const app = express();
 const storage = createStorageProvider();
+
+// Local auto-cleanup every 5 minutes for sessions older than SESSION_TTL_MINUTES (default 30 min)
+if (typeof storage.cleanupExpiredSessions === 'function') {
+  setInterval(() => {
+    storage.cleanupExpiredSessions(SESSION_TTL_MINUTES).catch(() => {});
+  }, 5 * 60 * 1000).unref();
+}
 
 const upload = multer({
   storage: multer.memoryStorage(),

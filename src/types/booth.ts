@@ -185,6 +185,8 @@ export interface SavedFileInfo {
 export interface SessionManifest {
   sessionId: string;
   createdAt: string;
+  expiresAt?: string;
+  ttlMinutes?: number;
   storage: string;
   metadata: {
     caption?: string;

@@ -80,7 +80,7 @@ export async function createSharedSession({
       );
     };
 
-    enqueueUpload('photo', photoBlob, '4cut-photo.png', 'image/png');
+    enqueueUpload('photo', photoBlob, '4cut-photo.jpg', 'image/jpeg');
     if (liveVideoResult) {
       enqueueUpload(
         'liveVideo',
@@ -120,7 +120,7 @@ export async function createSharedSession({
 
   // Local Express server multipart upload
   const formData = new FormData();
-  formData.append('photo', photoBlob, '4cut-photo.png');
+  formData.append('photo', photoBlob, '4cut-photo.jpg');
   if (liveVideoResult) {
     formData.append('liveVideo', liveVideoResult.blob, `4cut-live${liveVideoResult.extension}`);
   }

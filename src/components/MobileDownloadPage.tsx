@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertCircle,
+  Clock,
   Download,
   Film,
   Image as ImageIcon,
   Share2,
   Sparkles,
   Video,
-  AlertCircle,
 } from 'lucide-react';
 import type { SessionManifest } from '../types/booth';
 
@@ -24,7 +25,12 @@ export const MobileDownloadPage: React.FC<MobileDownloadPageProps> = ({ sessionI
     let active = true;
     fetch(`/api/sessions/${encodeURIComponent(sessionId)}`)
       .then(async (res) => {
-        if (!res.ok) throw new Error('존재하지 않거나 만료된 4컷 링크입니다.');
+        if (!res.ok) {
+          const errBody = await res.json().catch(() => ({}));
+          throw new Error(
+            errBody.error || '촬영 후 30분이 지나 자동 삭제되었거나 만료된 4컷 링크입니다.'
+          );
+        }
         return res.json();
       })
       .then((data: SessionManifest) => {
@@ -98,6 +104,11 @@ export const MobileDownloadPage: React.FC<MobileDownloadPageProps> = ({ sessionI
   const liveVideo = session.files?.liveVideo;
   const timelapseVideo = session.files?.timelapseVideo;
   const canNativeShare = typeof navigator !== 'undefined' && Boolean(navigator.share);
+  const ttlMinutes = session.ttlMinutes || 30;
+  const expiresMs = session.expiresAt
+    ? new Date(session.expiresAt).getTime()
+    : new Date(session.createdAt).getTime() + ttlMinutes * 60 * 1000;
+  const remainingMinutes = Math.max(1, Math.ceil((expiresMs - Date.now()) / 60000));
 
   return (
     <div className="min-h-screen w-full bg-[radial-gradient(circle_at_top,#22143a_0%,#0b0b12_55%)] text-white px-4 py-6 pb-14 overflow-y-auto">
@@ -115,6 +126,10 @@ export const MobileDownloadPage: React.FC<MobileDownloadPageProps> = ({ sessionI
             {session.metadata?.frameName || '인생네컷'} ·{' '}
             {session.metadata?.dateLabel || new Date(session.createdAt).toLocaleDateString('ko-KR')}
           </p>
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-400/35 text-amber-200 text-[11px] font-bold">
+            <Clock className="w-3.5 h-3.5" />
+            약 {remainingMinutes}분 후 자동 삭제됩니다 · 지금 바로 저장하세요!
+          </div>
         </header>
 
         {/* 1. High-Res 4-Cut Photo */}
@@ -125,7 +140,7 @@ export const MobileDownloadPage: React.FC<MobileDownloadPageProps> = ({ sessionI
                 <ImageIcon className="w-4 h-4 text-pink-400" />
                 4컷 인생 사진
               </div>
-              <span className="text-[11px] font-bold text-zinc-400">고화질 PNG</span>
+              <span className="text-[11px] font-bold text-zinc-400">고화질 JPG</span>
             </div>
 
             <div className="rounded-2xl overflow-hidden bg-black/60 flex items-center justify-center p-2">

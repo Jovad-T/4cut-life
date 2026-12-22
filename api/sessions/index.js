@@ -1,6 +1,11 @@
 import crypto from 'node:crypto';
-import { list, put } from '@vercel/blob';
+import { del, list, put } from '@vercel/blob';
 import QRCode from 'qrcode';
+
+const SESSION_TTL_MINUTES = Math.max(5, Number(process.env.SESSION_TTL_MINUTES || 30));
+const SESSION_TTL_MS = SESSION_TTL_MINUTES * 60 * 1000;
+const CLEANUP_INTERVAL_MS = 3 * 60 * 1000; // throttle list() cleanup to at most once every 3 minutes
+let lastCleanupAt = 0;
 
 function parseBody(req) {
   if (!req.body) return {};
@@ -22,6 +27,33 @@ function generateSessionId() {
   return `4cut-${ymd}-${rand}`;
 }
 
+/**
+ * Deletes session blobs older than SESSION_TTL_MINUTES (default 30 min).
+ * Never touches `logos/` (registered school emblems stay permanent).
+ * Throttled to minimize Vercel Blob `list()` Advanced Operations.
+ */
+async function maybeCleanupExpiredSessions(force = false) {
+  const now = Date.now();
+  if (!force && now - lastCleanupAt < CLEANUP_INTERVAL_MS) return 0;
+  lastCleanupAt = now;
+
+  try {
+    const cutoff = now - SESSION_TTL_MS;
+    const { blobs } = await list({ prefix: 'sessions/', limit: 500 });
+    const expiredUrls = blobs
+      .filter((b) => new Date(b.uploadedAt).getTime() < cutoff)
+      .map((b) => b.url);
+
+    if (expiredUrls.length > 0) {
+      await del(expiredUrls);
+    }
+    return expiredUrls.length;
+  } catch (err) {
+    console.warn('[AutoCleanup] Warning:', err);
+    return 0;
+  }
+}
+
 export default async function handler(req, res) {
   if (!process.env.BLOB_READ_WRITE_TOKEN) {
     if (req.method === 'GET') {
@@ -35,9 +67,25 @@ export default async function handler(req, res) {
   if (req.method === 'GET') {
     try {
       const limit = Math.min(Number(req.query?.limit) || 30, 100);
+      const now = Date.now();
+      const cutoff = now - SESSION_TTL_MS;
       const { blobs } = await list({ prefix: 'sessions/', limit: 500 });
+
+      // Opportunistically delete expired session files (0 ops for del!)
+      const expiredUrls = blobs
+        .filter((b) => new Date(b.uploadedAt).getTime() < cutoff)
+        .map((b) => b.url);
+      if (expiredUrls.length > 0) {
+        lastCleanupAt = now;
+        await del(expiredUrls).catch(() => {});
+      }
+
       const metaBlobs = blobs
-        .filter((b) => b.pathname.endsWith('/metadata.json'))
+        .filter(
+          (b) =>
+            b.pathname.endsWith('/metadata.json') &&
+            new Date(b.uploadedAt).getTime() >= cutoff
+        )
         .sort((a, b) => new Date(b.uploadedAt).getTime() - new Date(a.uploadedAt).getTime())
         .slice(0, limit);
 
@@ -56,7 +104,7 @@ export default async function handler(req, res) {
       ).filter(Boolean);
 
       sessions.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-      return res.status(200).json({ sessions });
+      return res.status(200).json({ sessions, ttlMinutes: SESSION_TTL_MINUTES });
     } catch (err) {
       console.error('[GET /api/sessions] Error:', err);
       return res.status(500).json({ error: '세션 목록을 불러올 수 없습니다.' });
@@ -86,9 +134,12 @@ export default async function handler(req, res) {
         };
       }
 
+      const now = Date.now();
       const manifest = {
         sessionId,
-        createdAt: new Date().toISOString(),
+        createdAt: new Date(now).toISOString(),
+        expiresAt: new Date(now + SESSION_TTL_MS).toISOString(),
+        ttlMinutes: SESSION_TTL_MINUTES,
         storage: 'vercel-blob',
         metadata: body.metadata || {},
         files: normalizedFiles,
@@ -101,6 +152,9 @@ export default async function handler(req, res) {
         contentType: 'application/json',
         cacheControlMaxAge: 60,
       });
+
+      // Run throttled 30-minute auto-cleanup so storage stays tiny even with 500+ students
+      await maybeCleanupExpiredSessions(false);
 
       const sharePath = `/share/${sessionId}`;
       const baseUrl = getBaseUrl(req, body.customShareBaseUrl);

@@ -268,8 +268,8 @@ export async function renderFourCutPhotoBlob(
         if (blob) resolve(blob);
         else reject(new Error('4컷 이미지 생성에 실패했습니다.'));
       },
-      'image/png',
-      0.96
+      'image/jpeg',
+      0.91
     );
   });
 }
@@ -345,18 +345,18 @@ export async function renderAnimatedFourCutVideoBlob(
   }
 
   const format = getPreferredVideoFormat();
-  const stream = canvas.captureStream(24);
+  const stream = canvas.captureStream(20);
   const chunks: Blob[] = [];
   const recorder = new MediaRecorder(
     stream,
-    format.mimeType ? { mimeType: format.mimeType, videoBitsPerSecond: 3_200_000 } : undefined
+    format.mimeType ? { mimeType: format.mimeType, videoBitsPerSecond: 1_300_000 } : undefined
   );
 
   recorder.ondataavailable = (ev) => {
     if (ev.data && ev.data.size > 0) chunks.push(ev.data);
   };
 
-  const durationMs = 3400;
+  const durationMs = 3000;
 
   return new Promise((resolve) => {
     recorder.onstop = () => {
@@ -423,16 +423,16 @@ export async function renderTimelapseVideoBlob(
 ): Promise<{ blob: Blob; extension: string } | null> {
   if (typeof MediaRecorder === 'undefined' || frames.length < 2) return null;
 
-  const width = 720;
-  const height = 540;
+  const width = 640;
+  const height = 480;
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
-  // Limit to ~130 evenly sampled frames so encoding takes ~4-6s max
-  const maxFrames = 130;
+  // Limit to ~96 evenly sampled frames so file stays light (~0.5MB) and fast to encode
+  const maxFrames = 96;
   const sampled: TimelapseFrame[] = [];
   if (frames.length <= maxFrames) {
     sampled.push(...frames);
@@ -460,19 +460,19 @@ export async function renderTimelapseVideoBlob(
   }
 
   const format = getPreferredVideoFormat();
-  const stream = canvas.captureStream(24);
+  const stream = canvas.captureStream(20);
   const chunks: Blob[] = [];
   const recorder = new MediaRecorder(
     stream,
-    format.mimeType ? { mimeType: format.mimeType, videoBitsPerSecond: 2_600_000 } : undefined
+    format.mimeType ? { mimeType: format.mimeType, videoBitsPerSecond: 1_000_000 } : undefined
   );
 
   recorder.ondataavailable = (ev) => {
     if (ev.data && ev.data.size > 0) chunks.push(ev.data);
   };
 
-  // ~65ms per frame (~15fps fast timelapse) => ~3 to 6.5s crisp video
-  const msPerFrame = Math.max(48, Math.min(85, Math.round(5200 / bitmaps.length)));
+  // ~45-75ms per frame => ~4.2s crisp lightweight timelapse
+  const msPerFrame = Math.max(44, Math.min(75, Math.round(4200 / bitmaps.length)));
 
   return new Promise((resolve) => {
     recorder.onstop = () => {

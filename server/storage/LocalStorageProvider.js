@@ -34,7 +34,7 @@ export class LocalStorageProvider extends StorageProvider {
     const savedFiles = {};
 
     const entries = [
-      { key: 'photo', file: files.photo, prefix: '4cut-photo', fallbackExt: '.png' },
+      { key: 'photo', file: files.photo, prefix: '4cut-photo', fallbackExt: '.jpg' },
       { key: 'liveVideo', file: files.liveVideo, prefix: '4cut-live', fallbackExt: '.webm' },
       { key: 'timelapseVideo', file: files.timelapseVideo, prefix: '4cut-making', fallbackExt: '.webm' },
     ];
@@ -54,9 +54,13 @@ export class LocalStorageProvider extends StorageProvider {
       };
     }
 
+    const ttlMinutes = Math.max(5, Number(process.env.SESSION_TTL_MINUTES || 30));
+    const now = Date.now();
     const manifest = {
       sessionId,
-      createdAt: new Date().toISOString(),
+      createdAt: new Date(now).toISOString(),
+      expiresAt: new Date(now + ttlMinutes * 60 * 1000).toISOString(),
+      ttlMinutes,
       storage: this.name,
       metadata: metadata || {},
       files: savedFiles,
@@ -104,6 +108,28 @@ export class LocalStorageProvider extends StorageProvider {
     } catch {
       return false;
     }
+  }
+
+  async cleanupExpiredSessions(ttlMinutes = 30) {
+    await this.ensureBaseDir();
+    const cutoff = Date.now() - ttlMinutes * 60 * 1000;
+    const entries = await fs.readdir(this.baseDir, { withFileTypes: true });
+    let removed = 0;
+
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.name.startsWith('_')) continue;
+      const session = await this.getSession(entry.name);
+      if (!session) continue;
+      const createdMs = new Date(session.createdAt).getTime();
+      const expiresMs = session.expiresAt
+        ? new Date(session.expiresAt).getTime()
+        : createdMs + ttlMinutes * 60 * 1000;
+      if (Date.now() > expiresMs || createdMs < cutoff) {
+        await this.deleteSession(entry.name);
+        removed += 1;
+      }
+    }
+    return removed;
   }
 
   async resolveDownload(sessionId, fileKey) {

@@ -3,6 +3,7 @@ import QRCode from 'qrcode';
 import {
   Camera,
   Check,
+  Clock,
   Copy,
   Download,
   ExternalLink,
@@ -201,7 +202,7 @@ export const ShareStage: React.FC<ShareStageProps> = ({
               {photoSrc && (
                 <a
                   href={session?.files?.photo?.downloadUrl || photoSrc}
-                  download={`${session?.sessionId || '4cut'}-photo.png`}
+                  download={`${session?.sessionId || '4cut'}-photo.jpg`}
                   className="flex items-center justify-center gap-2 py-3 px-3 rounded-2xl bg-white/10 hover:bg-white/18 border border-white/12 text-xs font-extrabold transition"
                 >
                   <Download className="w-4 h-4 text-pink-300" />
@@ -293,7 +294,16 @@ export const ShareStage: React.FC<ShareStageProps> = ({
               </div>
             )}
 
-            <div className="mt-5 w-full rounded-2xl bg-emerald-500/10 border border-emerald-400/25 p-3.5 flex items-start gap-2.5 text-left">
+            <div className="mt-4 w-full rounded-2xl bg-amber-500/10 border border-amber-400/30 p-3.5 flex items-start gap-2.5 text-left">
+              <Clock className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+              <p className="text-[11px] text-amber-100/90 leading-relaxed">
+                <strong>{session?.ttlMinutes || 30}분 자동 정리 안내:</strong> 원활한 축제 운영을
+                위해 촬영 후 <strong>{session?.ttlMinutes || 30}분</strong>이 지나면 서버에서 자동
+                삭제됩니다. QR 스캔 후 바로 스마트폰에 저장해 주세요!
+              </p>
+            </div>
+
+            <div className="mt-2.5 w-full rounded-2xl bg-emerald-500/10 border border-emerald-400/25 p-3.5 flex items-start gap-2.5 text-left">
               <Wifi className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
               <p className="text-[11px] text-emerald-100/85 leading-relaxed">
                 {serverInfo?.storageProvider === 'vercel-blob' ? (
