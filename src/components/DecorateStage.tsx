@@ -576,7 +576,7 @@ export const DecorateStage: React.FC<DecorateStageProps> = ({
         </section>
 
         {/* Right: Controls Panel (fluid width for any tablet screen) */}
-        <aside className="lg:w-[clamp(340px,36vw,470px)] shrink-0 border-t lg:border-t-0 lg:border-l border-white/10 bg-[#12121b] flex flex-col h-[42dvh] lg:h-auto">
+        <aside className="lg:w-[clamp(340px,36vw,470px)] shrink-0 border-t lg:border-t-0 lg:border-l border-white/10 bg-[#12121b] flex flex-col h-[40%] lg:h-auto min-h-0">
           {/* 5 Studio Tabs */}
           <div className="grid grid-cols-5 gap-1 p-2 border-b border-white/10 bg-black/25 shrink-0">
             {[

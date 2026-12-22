@@ -10,8 +10,31 @@ export interface TabletViewportInfo {
   aspectRatio: number;
   isShortHeight: boolean;
   isWideTablet: boolean;
+  isIOSOrIPad: boolean;
+  isStandalonePwa: boolean;
+  canUseFullscreenApi: boolean;
   autoScale: number;
   deviceLabel: string;
+}
+
+function detectPlatformFlags() {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') {
+    return { isIOSOrIPad: false, isStandalonePwa: false, canUseFullscreenApi: true };
+  }
+  const ua = navigator.userAgent || '';
+  const isIOSOrIPad =
+    /iPad|iPhone|iPod/.test(ua) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isStandalonePwa =
+    Boolean((navigator as Navigator & { standalone?: boolean }).standalone) ||
+    window.matchMedia?.('(display-mode: standalone)')?.matches === true;
+  const docEl = document.documentElement as HTMLElement & {
+    webkitRequestFullscreen?: () => Promise<void> | void;
+  };
+  const canUseFullscreenApi =
+    !isIOSOrIPad &&
+    Boolean(docEl.requestFullscreen || docEl.webkitRequestFullscreen);
+  return { isIOSOrIPad, isStandalonePwa, canUseFullscreenApi };
 }
 
 function computeViewportInfo(): TabletViewportInfo {
@@ -24,11 +47,15 @@ function computeViewportInfo(): TabletViewportInfo {
       aspectRatio: 1.44,
       isShortHeight: false,
       isWideTablet: true,
+      isIOSOrIPad: false,
+      isStandalonePwa: false,
+      canUseFullscreenApi: true,
       autoScale: 1,
       deviceLabel: '태블릿 가로',
     };
   }
 
+  const { isIOSOrIPad, isStandalonePwa, canUseFullscreenApi } = detectPlatformFlags();
   const width = Math.round(window.visualViewport?.width || window.innerWidth);
   const height = Math.round(window.visualViewport?.height || window.innerHeight);
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
@@ -37,27 +64,23 @@ function computeViewportInfo(): TabletViewportInfo {
   const minDim = Math.min(width, height);
   const maxDim = Math.max(width, height);
 
-  // Automatic optimal UI scale based on screen's shorter & longer dimensions:
-  // - Small phones / compact 7-8" tablets: ~0.88 - 0.94
-  // - Standard 10-11" tablets (iPad Air 820x1180, Galaxy Tab 800x1280): ~0.96 - 1.02
-  // - Large 12.9-14.6" tablets (iPad Pro 13", Galaxy Tab Ultra, desktop): ~1.05 - 1.12
   let autoScale = 1;
   if (minDim < 500) {
     autoScale = 0.88;
   } else if (minDim < 720) {
     autoScale = 0.92;
   } else if (minDim < 860) {
-    autoScale = 0.98;
+    autoScale = 0.96;
   } else if (minDim < 1050) {
-    autoScale = 1.04;
+    autoScale = 1.02;
   } else {
-    autoScale = 1.08;
+    autoScale = 1.06;
   }
 
-  // Slightly tighten vertical spacing on short landscape screens (e.g. 16:10 Galaxy Tab or 720p)
-  const isShortHeight = height < 760;
+  // Slightly tighten vertical spacing on short landscape screens (iPad with Safari bar / 16:10 tablets)
+  const isShortHeight = height < 780;
   if (orientation === 'landscape' && isShortHeight) {
-    autoScale = Math.min(autoScale, 0.92);
+    autoScale = Math.min(autoScale, height < 680 ? 0.88 : 0.92);
   }
 
   const isWideTablet = orientation === 'landscape' && width >= 860;
@@ -65,6 +88,8 @@ function computeViewportInfo(): TabletViewportInfo {
   let deviceLabel = '태블릿';
   if (maxDim < 740) {
     deviceLabel = '스마트폰';
+  } else if (isIOSOrIPad) {
+    deviceLabel = orientation === 'landscape' ? 'iPad 가로' : 'iPad 세로';
   } else if (aspectRatio >= 1.55 || aspectRatio <= 0.65) {
     deviceLabel = orientation === 'landscape' ? '와이드 태블릿 가로 (16:10)' : '와이드 태블릿 세로';
   } else {
@@ -79,6 +104,9 @@ function computeViewportInfo(): TabletViewportInfo {
     aspectRatio,
     isShortHeight,
     isWideTablet,
+    isIOSOrIPad,
+    isStandalonePwa,
+    canUseFullscreenApi,
     autoScale,
     deviceLabel,
   };
@@ -92,13 +120,16 @@ export function useTabletViewport(preference: UiScalePreference = 'auto'): Table
     const handleResize = () => {
       cancelAnimationFrame(rafId);
       rafId = requestAnimationFrame(() => {
-        setInfo(computeViewportInfo());
+        const next = computeViewportInfo();
+        document.documentElement.style.setProperty('--app-height', `${next.height}px`);
+        setInfo(next);
       });
     };
 
     window.addEventListener('resize', handleResize);
     window.addEventListener('orientationchange', handleResize);
     window.visualViewport?.addEventListener('resize', handleResize);
+    window.visualViewport?.addEventListener('scroll', handleResize);
     handleResize();
 
     return () => {
@@ -106,6 +137,7 @@ export function useTabletViewport(preference: UiScalePreference = 'auto'): Table
       window.removeEventListener('resize', handleResize);
       window.removeEventListener('orientationchange', handleResize);
       window.visualViewport?.removeEventListener('resize', handleResize);
+      window.visualViewport?.removeEventListener('scroll', handleResize);
     };
   }, []);
 

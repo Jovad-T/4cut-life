@@ -391,6 +391,7 @@ const BoothKioskApp: React.FC = () => {
         <HomeStage
           settings={settings}
           serverInfo={serverInfo}
+          viewport={viewport}
           onStart={() => {
             updateSettings({ useDemoCamera: false });
             setStep('capture');
