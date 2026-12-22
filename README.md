@@ -36,7 +36,18 @@ npm start
 
 ---
 
-## 추후 클라우드 스토리지 연동 방법
+## Vercel + Vercel Blob 원클릭 배포 (추천)
+
+이 프로젝트는 **Vercel Serverless API(`/api/*`) + Vercel Blob 클라이언트 직접 업로드**를 기본 지원합니다.
+4.5MB 서버리스 용량 제한 없이 고화질 4컷 사진·움직이는 4컷·메이킹 타임랩스와 학교 교표를 클라우드에 저장하고, 자동 HTTPS로 아이패드·갤럭시탭 카메라와 외부 LTE/5G QR 다운로드를 즉시 사용할 수 있습니다.
+
+1. GitHub 저장소를 **Vercel**에서 `Import` → `Deploy`
+2. Vercel 프로젝트 상단 **Storage** 탭 → **Create Database** → **Blob** 생성 후 프로젝트에 **Connect** (`BLOB_READ_WRITE_TOKEN` 자동 연결)
+3. **Deployments** 탭에서 **Redeploy** 1회 클릭 → 배포 완료!
+
+---
+
+## 추후 커스텀 클라우드 스토리지 연동 방법 (자체 서버 운영 시)
 
 `server/storage/` 아래에 `StorageProvider` 추상화 계층이 구현되어 있어, 코드 구조 변경 없이 환경변수만으로 로컬 Wi-Fi 저장소에서 클라우드(Supabase Storage / S3 / R2 등)로 전환할 수 있습니다.
 

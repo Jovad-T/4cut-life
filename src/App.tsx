@@ -17,6 +17,7 @@ import {
   renderFourCutPhotoBlob,
   renderTimelapseVideoBlob,
 } from './lib/mediaEngine';
+import { createSharedSession, uploadAndRegisterBrandLogo } from './lib/storageApi';
 import { playSuccessChime } from './lib/sound';
 import { HomeStage } from './components/HomeStage';
 import { CaptureStage } from './components/CaptureStage';
@@ -161,25 +162,13 @@ const BoothKioskApp: React.FC = () => {
       }
     ): Promise<RegisteredBrandLogo> => {
       try {
-        const formData = new FormData();
-        formData.append('image', file);
-        formData.append('name', options.name);
-        formData.append('caption', options.caption);
-        formData.append('layoutMode', options.layoutMode);
-        formData.append('circleBadge', String(options.circleBadge));
-
-        const res = await fetch('/api/logos', {
-          method: 'POST',
-          body: formData,
-        });
-        if (!res.ok) throw new Error('서버 로고 등록 실패');
-        const data: { logo: RegisteredBrandLogo } = await res.json();
+        const saved = await uploadAndRegisterBrandLogo(serverInfo, file, options);
         setRegisteredLogos((prev) => {
-          const next = [data.logo, ...prev.filter((item) => item.id !== data.logo.id)];
+          const next = [saved, ...prev.filter((item) => item.id !== saved.id)];
           saveLocalLogos(next);
           return next;
         });
-        return data.logo;
+        return saved;
       } catch {
         // Offline localStorage fallback using FileReader data URL
         const dataUrl = await new Promise<string>((resolve, reject) => {
@@ -205,7 +194,7 @@ const BoothKioskApp: React.FC = () => {
         return localLogo;
       }
     },
-    []
+    [serverInfo]
   );
 
   const handleDeleteLogo = useCallback(async (logoId: string) => {
@@ -343,43 +332,23 @@ const BoothKioskApp: React.FC = () => {
       const brand = getBrandLogoById(decoration.brandLogoId);
       const filter = getFilterById(decoration.filterId);
 
-      const formData = new FormData();
-      formData.append('photo', photoBlob, '4cut-photo.png');
-      if (liveVideoResult) {
-        formData.append('liveVideo', liveVideoResult.blob, `4cut-live${liveVideoResult.extension}`);
-      }
-      if (timelapseResult) {
-        formData.append(
-          'timelapseVideo',
-          timelapseResult.blob,
-          `4cut-making${timelapseResult.extension}`
-        );
-      }
-
-      formData.append(
-        'metadata',
-        JSON.stringify({
-          caption: decoration.caption || '4CUT LIFE',
-          frameName: theme.name,
-          brandName: decoration.brandLogoId === 'custom-image' ? '커스텀 로고' : brand.name,
-          layoutName: layout.name,
-          filterName: filter.name,
-          dateLabel: formatTodayLabel(),
-          totalShots: shots.length,
-        })
-      );
-
-      if (settings.customShareBaseUrl.trim()) {
-        formData.append('customShareBaseUrl', settings.customShareBaseUrl.trim());
-      }
-
       try {
-        const res = await fetch('/api/sessions', {
-          method: 'POST',
-          body: formData,
+        const created = await createSharedSession({
+          serverInfo,
+          photoBlob,
+          liveVideoResult,
+          timelapseResult,
+          metadata: {
+            caption: decoration.caption || '4CUT LIFE',
+            frameName: theme.name,
+            brandName: decoration.brandLogoId === 'custom-image' ? '학교 교표 / 커스텀' : brand.name,
+            layoutName: layout.name,
+            filterName: filter.name,
+            dateLabel: formatTodayLabel(),
+            totalShots: shots.length,
+          },
+          customShareBaseUrl: settings.customShareBaseUrl,
         });
-        if (!res.ok) throw new Error('업로드 실패');
-        const created: SessionManifest = await res.json();
         setSessionResult(created);
       } catch (uploadErr) {
         console.warn('Upload failed, continuing in offline download mode:', uploadErr);

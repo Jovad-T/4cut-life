@@ -296,9 +296,18 @@ export const ShareStage: React.FC<ShareStageProps> = ({
             <div className="mt-5 w-full rounded-2xl bg-emerald-500/10 border border-emerald-400/25 p-3.5 flex items-start gap-2.5 text-left">
               <Wifi className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
               <p className="text-[11px] text-emerald-100/85 leading-relaxed">
-                <strong>Wi-Fi 공유 안내:</strong> 태블릿(서버)과 같은 Wi-Fi에 연결된 스마트폰에서
-                바로 열립니다. 외부 LTE/5G로도 공유하려면 홈 설정에서 공개 URL(터널/클라우드)을
-                지정하세요.
+                {serverInfo?.storageProvider === 'vercel-blob' ? (
+                  <>
+                    <strong>클라우드 QR 공유 활성화:</strong> Wi-Fi와 LTE/5G 어디서나 스마트폰
+                    카메라로 QR을 스캔해 사진과 영상을 바로 저장할 수 있어요.
+                  </>
+                ) : (
+                  <>
+                    <strong>Wi-Fi 공유 안내:</strong> 태블릿(서버)과 같은 Wi-Fi에 연결된
+                    스마트폰에서 바로 열립니다. 외부 LTE/5G로도 공유하려면 Vercel 배포 또는 홈
+                    설정에서 공개 URL을 지정하세요.
+                  </>
+                )}
               </p>
             </div>
           </section>

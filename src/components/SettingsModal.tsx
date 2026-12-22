@@ -124,7 +124,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/10 text-[11px] font-bold text-zinc-300">
                 <Cloud className="w-3 h-3" />
-                {serverInfo?.storageProvider === 'cloud' ? 'Cloud Storage' : 'Local Wi-Fi Server'}
+                {serverInfo?.storageProvider === 'vercel-blob'
+                  ? 'Vercel Blob Cloud'
+                  : serverInfo?.storageProvider === 'vercel-unconfigured'
+                    ? 'Blob 연결 필요'
+                    : serverInfo?.storageProvider === 'cloud'
+                      ? 'Cloud Storage'
+                      : 'Local Wi-Fi Server'}
               </span>
             </div>
 
