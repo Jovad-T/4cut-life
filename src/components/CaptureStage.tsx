@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Camera,
   CheckCircle2,
+  Eye,
+  EyeOff,
   FlipHorizontal2,
   Pause,
   Play,
@@ -20,6 +22,7 @@ import { drawDemoCameraFrame, getPreferredVideoFormat } from '../lib/mediaEngine
 import { POSE_CONCEPTS, getConceptById, type PosePrompt } from '../lib/poseConcepts';
 import { playCountdownTick, playShutterSound } from '../lib/sound';
 import { useAspectFitBox } from '../hooks/useTabletViewport';
+import { PoseFigureSvg } from './PoseFigureSvg';
 
 interface CaptureStageProps {
   settings: BoothSettings;
@@ -70,6 +73,7 @@ export const CaptureStage: React.FC<CaptureStageProps> = ({
   const [flashKey, setFlashKey] = useState<number>(0);
   const [isRecordingClip, setIsRecordingClip] = useState<boolean>(false);
   const [poseOffset, setPoseOffset] = useState<number>(0);
+  const [showPoseSilhouette, setShowPoseSilhouette] = useState<boolean>(true);
 
   const activeConcept = useMemo(() => getConceptById(conceptId), [conceptId]);
 
@@ -641,19 +645,38 @@ export const CaptureStage: React.FC<CaptureStageProps> = ({
               </div>
             )}
 
+            {/* Human Pose Silhouette Guide Overlay (HTML-only, never burned into captured photos!) */}
+            {showPoseSilhouette &&
+              currentPose &&
+              sessionState !== 'finishing' &&
+              sessionState !== 'capturing' &&
+              cameraStatus === 'ready' && (
+                <div className="absolute inset-0 pb-16 pt-10 flex items-center justify-center pointer-events-none select-none z-[5]">
+                  <PoseFigureSvg
+                    figure={currentPose.figure}
+                    variant="overlay"
+                    className="h-[74%] max-w-[76%] opacity-85 drop-shadow-[0_0_16px_rgba(255,77,141,0.65)] transition-all duration-300"
+                  />
+                </div>
+              )}
+
             {/* Live Pose Mission Banner (bottom of viewfinder) */}
             {currentPose && sessionState !== 'finishing' && (
-              <div className="absolute bottom-3 left-3 right-3 z-10 flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-black/70 backdrop-blur-md border border-white/15 shadow-xl">
+              <div className="absolute bottom-3 left-3 right-3 z-10 flex items-center justify-between gap-2.5 px-3.5 py-2 rounded-2xl bg-black/75 backdrop-blur-md border border-white/15 shadow-xl">
                 <div className="flex items-center gap-3 min-w-0">
                   <div
-                    className={`w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-br ${activeConcept.accentGradient} flex items-center justify-center text-2xl shrink-0 shadow-lg`}
+                    className={`w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-br ${activeConcept.accentGradient} p-1.5 flex items-center justify-center shrink-0 shadow-lg`}
                   >
-                    {currentPose.emoji}
+                    <PoseFigureSvg
+                      figure={currentPose.figure}
+                      variant="card"
+                      className="w-full h-full"
+                    />
                   </div>
                   <div className="min-w-0 text-left">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="px-2 py-0.5 rounded-md bg-white/15 text-[10px] font-black text-pink-200 shrink-0">
-                        {activeConcept.emoji} {activeConcept.name} 포즈 #{currentShotDisplay}
+                        {activeConcept.emoji} {activeConcept.name} #{currentShotDisplay}
                       </span>
                       <span className="font-black text-sm sm:text-base text-white truncate">
                         {currentPose.title}
@@ -665,15 +688,32 @@ export const CaptureStage: React.FC<CaptureStageProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-1.5 shrink-0">
                   {nextPose && (
-                    <div className="hidden md:flex flex-col items-end text-right px-2.5 py-1 rounded-xl bg-white/[0.08] border border-white/10">
-                      <span className="text-[9px] font-bold text-zinc-400">다음 컷 예고</span>
+                    <div className="hidden lg:flex flex-col items-end text-right px-2.5 py-1 rounded-xl bg-white/[0.08] border border-white/10">
+                      <span className="text-[9px] font-bold text-zinc-400">다음 포즈 예고</span>
                       <span className="text-[11px] font-extrabold text-zinc-200">
                         {nextPose.emoji} {nextPose.title}
                       </span>
                     </div>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => setShowPoseSilhouette((v) => !v)}
+                    title="화면 위 사람 실루엣 가이드 켜기/끄기"
+                    className={`flex items-center gap-1 px-2.5 py-2 rounded-xl border text-[11px] font-bold active:scale-95 transition ${
+                      showPoseSilhouette
+                        ? 'bg-pink-500/25 border-pink-400/50 text-pink-100'
+                        : 'bg-white/10 border-white/15 text-zinc-300'
+                    }`}
+                  >
+                    {showPoseSilhouette ? (
+                      <Eye className="w-3.5 h-3.5 text-pink-300" />
+                    ) : (
+                      <EyeOff className="w-3.5 h-3.5 text-zinc-400" />
+                    )}
+                    <span className="hidden sm:inline">실루엣</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => setPoseOffset((o) => o + 1)}
