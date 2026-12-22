@@ -41,6 +41,7 @@ import {
   getThemeById,
 } from '../lib/frames';
 import { drawFrameComposition, loadImage } from '../lib/mediaEngine';
+import { useAspectFitBox } from '../hooks/useTabletViewport';
 
 interface DecorateStageProps {
   selectedShots: CapturedShot[];
@@ -106,6 +107,7 @@ export const DecorateStage: React.FC<DecorateStageProps> = ({
   const [isSavingLogo, setIsSavingLogo] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const previewStageRef = useRef<HTMLDivElement | null>(null);
   const previewWrapRef = useRef<HTMLDivElement | null>(null);
   const logoInputRef = useRef<HTMLInputElement | null>(null);
   const imagesRef = useRef<HTMLImageElement[]>([]);
@@ -120,6 +122,7 @@ export const DecorateStage: React.FC<DecorateStageProps> = ({
 
   const layout = useMemo(() => getLayoutById(decoration.layoutId), [decoration.layoutId]);
   const theme = useMemo(() => getThemeById(decoration.themeId), [decoration.themeId]);
+  const previewFitBox = useAspectFitBox(previewStageRef, layout.width / layout.height, 4);
 
   const filteredThemes = useMemo(() => {
     if (frameCategory === 'all') return FRAME_THEMES;
@@ -208,7 +211,13 @@ export const DecorateStage: React.FC<DecorateStageProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const previewScale = Math.min(720 / layout.width, 960 / layout.height, 0.72);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const targetRenderW = previewFitBox.width > 0 ? previewFitBox.width * dpr : 720;
+    const targetRenderH = previewFitBox.height > 0 ? previewFitBox.height * dpr : 960;
+    const previewScale = Math.max(
+      0.28,
+      Math.min(targetRenderW / layout.width, targetRenderH / layout.height, 0.92)
+    );
     canvas.width = Math.round(layout.width * previewScale);
     canvas.height = Math.round(layout.height * previewScale);
 
@@ -246,7 +255,16 @@ export const DecorateStage: React.FC<DecorateStageProps> = ({
       window.clearTimeout(retryTimer);
       if (rafId) cancelAnimationFrame(rafId);
     };
-  }, [layout, theme, decoration, selectedShots, previewLiveMotion, logoLoadedTick]);
+  }, [
+    layout,
+    theme,
+    decoration,
+    selectedShots,
+    previewLiveMotion,
+    logoLoadedTick,
+    previewFitBox.width,
+    previewFitBox.height,
+  ]);
 
   const handleSelectTheme = (item: FrameTheme) => {
     const keepCustomLogo =
@@ -448,18 +466,22 @@ export const DecorateStage: React.FC<DecorateStageProps> = ({
             </button>
           </div>
 
-          {/* Interactive Preview Frame Container */}
-          <div className="flex-1 flex items-center justify-center min-h-0 w-full">
+          {/* Interactive Preview Frame Container (auto-fitted to any tablet resolution) */}
+          <div
+            ref={previewStageRef}
+            className="flex-1 flex items-center justify-center min-h-0 w-full overflow-hidden"
+          >
             <div
               ref={previewWrapRef}
-              style={{
-                aspectRatio: `${layout.width} / ${layout.height}`,
-              }}
-              className={`relative shadow-[0_24px_70px_rgba(0,0,0,0.7)] rounded-xl overflow-hidden select-none touch-none ${
-                layout.width > layout.height
-                  ? 'w-full max-w-[780px] max-h-[58vh] lg:max-h-[70vh]'
-                  : 'h-full max-h-[60vh] lg:max-h-[74vh] max-w-full'
-              }`}
+              style={
+                previewFitBox.width > 0 && previewFitBox.height > 0
+                  ? {
+                      width: `${previewFitBox.width}px`,
+                      height: `${previewFitBox.height}px`,
+                    }
+                  : { aspectRatio: `${layout.width} / ${layout.height}` }
+              }
+              className="relative max-w-full max-h-full shadow-[0_24px_70px_rgba(0,0,0,0.7)] rounded-xl overflow-hidden select-none touch-none"
             >
               <canvas
                 ref={canvasRef}
@@ -553,8 +575,8 @@ export const DecorateStage: React.FC<DecorateStageProps> = ({
           )}
         </section>
 
-        {/* Right: Controls Panel */}
-        <aside className="lg:w-[430px] xl:w-[470px] shrink-0 border-t lg:border-t-0 lg:border-l border-white/10 bg-[#12121b] flex flex-col max-h-[44vh] lg:max-h-none">
+        {/* Right: Controls Panel (fluid width for any tablet screen) */}
+        <aside className="lg:w-[clamp(340px,36vw,470px)] shrink-0 border-t lg:border-t-0 lg:border-l border-white/10 bg-[#12121b] flex flex-col h-[42dvh] lg:h-auto">
           {/* 5 Studio Tabs */}
           <div className="grid grid-cols-5 gap-1 p-2 border-b border-white/10 bg-black/25 shrink-0">
             {[

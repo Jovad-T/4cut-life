@@ -1,11 +1,13 @@
 import React from 'react';
-import { X, Wifi, Camera, SlidersHorizontal, Cloud } from 'lucide-react';
+import { X, Wifi, Camera, SlidersHorizontal, Cloud, MonitorSmartphone } from 'lucide-react';
 import type { BoothSettings, ServerInfo } from '../types/booth';
+import type { TabletViewportInfo } from '../hooks/useTabletViewport';
 
 interface SettingsModalProps {
   open: boolean;
   settings: BoothSettings;
   serverInfo: ServerInfo | null;
+  viewport: TabletViewportInfo;
   onUpdate: (patch: Partial<BoothSettings>) => void;
   onClose: () => void;
 }
@@ -14,6 +16,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
   settings,
   serverInfo,
+  viewport,
   onUpdate,
   onClose,
 }) => {
@@ -113,6 +116,46 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 className="w-5 h-5 accent-violet-500"
               />
             </label>
+          </div>
+
+          {/* Screen & Auto Scale Detection */}
+          <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-bold text-zinc-200">
+                <MonitorSmartphone className="w-4 h-4 text-pink-300" />
+                화면 해상도 자동 배율
+              </div>
+              <span className="px-2 py-0.5 rounded-full bg-white/10 text-[11px] font-mono text-cyan-200">
+                {viewport.width}×{viewport.height} · {Math.round(viewport.autoScale * 100)}%
+              </span>
+            </div>
+            <p className="text-[11px] text-zinc-400">
+              감지됨: <strong className="text-zinc-200">{viewport.deviceLabel}</strong> (비율{' '}
+              {viewport.aspectRatio}:1 · {viewport.dpr}x HiDPI)
+            </p>
+            <div className="grid grid-cols-4 gap-1.5">
+              {(
+                [
+                  { id: 'auto', label: '자동 최적' },
+                  { id: 'compact', label: '90% 작게' },
+                  { id: 'normal', label: '100% 기본' },
+                  { id: 'large', label: '108% 크게' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onUpdate({ uiScale: opt.id })}
+                  className={`py-2 rounded-xl font-extrabold text-xs border transition ${
+                    settings.uiScale === opt.id
+                      ? 'bg-cyan-500/25 border-cyan-400 text-cyan-200'
+                      : 'bg-white/5 border-white/10 text-zinc-400 hover:bg-white/10'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* QR Share URL */}

@@ -19,6 +19,7 @@ import {
 } from './lib/mediaEngine';
 import { createSharedSession, uploadAndRegisterBrandLogo } from './lib/storageApi';
 import { playSuccessChime } from './lib/sound';
+import { useTabletViewport } from './hooks/useTabletViewport';
 import { HomeStage } from './components/HomeStage';
 import { CaptureStage } from './components/CaptureStage';
 import { SelectStage } from './components/SelectStage';
@@ -39,6 +40,7 @@ const DEFAULT_SETTINGS: BoothSettings = {
   facingMode: 'user',
   useDemoCamera: false,
   soundEnabled: true,
+  uiScale: 'auto',
   customShareBaseUrl: '',
 };
 
@@ -102,6 +104,7 @@ export function App() {
 const BoothKioskApp: React.FC = () => {
   const [step, setStep] = useState<BoothStep>('home');
   const [settings, setSettings] = useState<BoothSettings>(loadInitialSettings);
+  const viewport = useTabletViewport(settings.uiScale);
   const [serverInfo, setServerInfo] = useState<ServerInfo | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [galleryOpen, setGalleryOpen] = useState(false);
@@ -460,6 +463,7 @@ const BoothKioskApp: React.FC = () => {
         open={settingsOpen}
         settings={settings}
         serverInfo={serverInfo}
+        viewport={viewport}
         onUpdate={updateSettings}
         onClose={() => setSettingsOpen(false)}
       />

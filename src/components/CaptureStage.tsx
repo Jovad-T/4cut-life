@@ -19,6 +19,7 @@ import type { BoothSettings, CapturedShot, TimelapseFrame } from '../types/booth
 import { drawDemoCameraFrame, getPreferredVideoFormat } from '../lib/mediaEngine';
 import { POSE_CONCEPTS, getConceptById, type PosePrompt } from '../lib/poseConcepts';
 import { playCountdownTick, playShutterSound } from '../lib/sound';
+import { useAspectFitBox } from '../hooks/useTabletViewport';
 
 interface CaptureStageProps {
   settings: BoothSettings;
@@ -39,7 +40,9 @@ export const CaptureStage: React.FC<CaptureStageProps> = ({
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const displayCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const viewfinderStageRef = useRef<HTMLDivElement | null>(null);
   const timelapseCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const viewfinderBox = useAspectFitBox(viewfinderStageRef, 4 / 3, 2);
   const streamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number | null>(null);
 
@@ -500,11 +503,11 @@ export const CaptureStage: React.FC<CaptureStageProps> = ({
       </header>
 
       {/* Main Studio Body: Viewfinder Left/Center + 10-shot Filmstrip Right */}
-      <div className="flex-1 flex flex-col lg:flex-row gap-4 p-4 sm:p-5 min-h-0 overflow-hidden">
+      <div className="flex-1 flex flex-col lg:flex-row gap-3 sm:gap-4 p-3 sm:p-4 min-h-0 overflow-hidden">
         {/* Viewfinder Area */}
-        <div className="flex-1 flex flex-col items-center justify-center min-h-0 gap-3">
+        <div className="flex-1 flex flex-col items-center justify-between min-h-0 gap-2.5 overflow-hidden">
           {/* Concept Picker Bar */}
-          <div className="w-full max-w-[820px] flex items-center gap-2 overflow-x-auto pb-0.5 shrink-0">
+          <div className="w-full flex items-center justify-center gap-1.5 overflow-x-auto pb-0.5 shrink-0">
             <span className="shrink-0 text-[11px] font-extrabold text-zinc-400 pl-1">
               포즈 컨셉:
             </span>
@@ -531,7 +534,18 @@ export const CaptureStage: React.FC<CaptureStageProps> = ({
             })}
           </div>
 
-          <div className="relative w-full max-w-[820px] aspect-[4/3] max-h-[60vh] lg:max-h-[64vh] rounded-3xl overflow-hidden bg-zinc-950 border-2 border-white/15 shadow-2xl shadow-black/70">
+          <div
+            ref={viewfinderStageRef}
+            className="flex-1 w-full min-h-0 flex items-center justify-center overflow-hidden"
+          >
+            <div
+              style={
+                viewfinderBox.width > 0 && viewfinderBox.height > 0
+                  ? { width: `${viewfinderBox.width}px`, height: `${viewfinderBox.height}px` }
+                  : undefined
+              }
+              className="relative aspect-[4/3] max-w-full max-h-full rounded-3xl overflow-hidden bg-zinc-950 border-2 border-white/15 shadow-2xl shadow-black/70"
+            >
             <canvas
               ref={displayCanvasRef}
               width={960}
@@ -680,10 +694,11 @@ export const CaptureStage: React.FC<CaptureStageProps> = ({
                 className="animate-shutter-flash absolute inset-0 bg-white pointer-events-none"
               />
             )}
+            </div>
           </div>
 
           {/* Primary Touch Action Controls */}
-          <div className="flex flex-wrap items-center justify-center gap-3 w-full max-w-[820px]">
+          <div className="flex flex-wrap items-center justify-center gap-2.5 w-full shrink-0">
             {sessionState === 'idle' ? (
               <button
                 disabled={cameraStatus !== 'ready'}
@@ -737,7 +752,7 @@ export const CaptureStage: React.FC<CaptureStageProps> = ({
         </div>
 
         {/* Shot Filmstrip Tray (Right on tablet landscape, bottom strip on portrait) */}
-        <aside className="lg:w-[270px] xl:w-[300px] shrink-0 flex flex-col bg-white/[0.04] border border-white/10 rounded-3xl p-3.5 min-h-[120px] lg:min-h-0">
+        <aside className="lg:w-[clamp(215px,22vw,300px)] shrink-0 flex flex-col bg-white/[0.04] border border-white/10 rounded-3xl p-3 min-h-[104px] lg:min-h-0">
           <div className="flex items-center justify-between mb-2.5 px-1">
             <span className="text-xs font-extrabold tracking-wider text-zinc-300 uppercase">
               촬영된 컷 ({shots.length}/{settings.totalShots})

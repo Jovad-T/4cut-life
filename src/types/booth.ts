@@ -162,6 +162,7 @@ export interface BoothSettings {
   facingMode: 'user' | 'environment';
   useDemoCamera: boolean;
   soundEnabled: boolean;
+  uiScale: 'auto' | 'compact' | 'normal' | 'large';
   customShareBaseUrl: string;
 }
 
