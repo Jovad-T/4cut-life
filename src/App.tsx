@@ -27,6 +27,7 @@ import { ShareStage } from './components/ShareStage';
 import { MobileDownloadPage } from './components/MobileDownloadPage';
 import { SettingsModal } from './components/SettingsModal';
 import { GalleryModal } from './components/GalleryModal';
+import { AccessQrModal } from './components/AccessQrModal';
 
 const SETTINGS_STORAGE_KEY = '4cut-life-settings-v1';
 const LOCAL_LOGOS_STORAGE_KEY = '4cut-life-custom-logos-v1';
@@ -104,6 +105,8 @@ const BoothKioskApp: React.FC = () => {
   const [serverInfo, setServerInfo] = useState<ServerInfo | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [galleryOpen, setGalleryOpen] = useState(false);
+  const [accessQrOpen, setAccessQrOpen] = useState(false);
+  const [conceptId, setConceptId] = useState<string>('christmas');
 
   // Captured session state
   const [shots, setShots] = useState<CapturedShot[]>([]);
@@ -393,6 +396,7 @@ const BoothKioskApp: React.FC = () => {
             updateSettings({ useDemoCamera: true });
             setStep('capture');
           }}
+          onOpenAccessQr={() => setAccessQrOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenGallery={() => setGalleryOpen(true)}
         />
@@ -401,6 +405,8 @@ const BoothKioskApp: React.FC = () => {
       {step === 'capture' && (
         <CaptureStage
           settings={settings}
+          conceptId={conceptId}
+          onChangeConceptId={setConceptId}
           onUpdateSettings={updateSettings}
           onBack={() => setStep('home')}
           onComplete={handleCaptureComplete}
@@ -465,6 +471,23 @@ const BoothKioskApp: React.FC = () => {
           setSessionResult(session);
           setStep('share');
         }}
+      />
+
+      <AccessQrModal
+        open={accessQrOpen}
+        accessUrl={
+          (
+            settings.customShareBaseUrl ||
+            serverInfo?.recommendedShareBaseUrl ||
+            window.location.origin
+          ).replace(/\/$/, '')
+        }
+        storageLabel={
+          serverInfo?.storageProvider === 'vercel-blob'
+            ? '클라우드 HTTPS 접속 주소'
+            : '로컬 Wi-Fi 접속 주소'
+        }
+        onClose={() => setAccessQrOpen(false)}
       />
     </div>
   );

@@ -16,6 +16,7 @@ interface HomeStageProps {
   serverInfo: ServerInfo | null;
   onStart: () => void;
   onStartDemo: () => void;
+  onOpenAccessQr: () => void;
   onOpenSettings: () => void;
   onOpenGallery: () => void;
 }
@@ -25,6 +26,7 @@ export const HomeStage: React.FC<HomeStageProps> = ({
   serverInfo,
   onStart,
   onStartDemo,
+  onOpenAccessQr,
   onOpenSettings,
   onOpenGallery,
 }) => {
@@ -70,6 +72,13 @@ export const HomeStage: React.FC<HomeStageProps> = ({
               <span className="font-mono">{activeShareUrl}</span>
             </div>
           )}
+          <button
+            onClick={onOpenAccessQr}
+            className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500/25 to-violet-500/25 hover:from-cyan-500/35 hover:to-violet-500/35 border border-cyan-400/40 text-xs sm:text-sm font-extrabold text-cyan-100 active:scale-95 transition"
+          >
+            <QrCode className="w-4 h-4 text-cyan-300" />
+            접속 QR
+          </button>
           <button
             onClick={onOpenGallery}
             className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] border border-white/10 text-xs sm:text-sm font-bold active:scale-95 transition"

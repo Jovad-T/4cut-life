@@ -581,10 +581,11 @@ export function drawDemoCameraFrame(
   width: number,
   height: number,
   timeMs: number,
-  shotIndex: number
+  shotIndex: number,
+  customPose?: { emoji: string; title: string } | null
 ) {
   const palette = DEMO_PALETTES[shotIndex % DEMO_PALETTES.length];
-  const pose = DEMO_POSES[shotIndex % DEMO_POSES.length];
+  const pose = customPose || DEMO_POSES[shotIndex % DEMO_POSES.length];
   const t = timeMs / 1000;
 
   const grad = ctx.createLinearGradient(0, 0, width, height);
