@@ -120,11 +120,12 @@ export const HomeStage: React.FC<HomeStageProps> = ({
           사진과 영상으로 한 번에!
         </h1>
 
-        <p className="text-zinc-400 text-sm sm:text-lg max-w-2xl leading-relaxed mb-9 text-balance break-keep">
-          {settings.totalShots}장 연속으로 자유롭게 포즈를 찍고, 마음에 드는 4컷을 골라
-          프레임과 스티커로 꾸며보세요.
+        <p className="text-zinc-400 text-sm sm:text-lg max-w-3xl leading-relaxed mb-9 break-keep">
+          {settings.totalShots}장 연속으로 자유롭게 포즈를 찍고,
+          <br className="hidden sm:inline" /> 마음에 드는 4컷을 골라 프레임과 스티커로 꾸며보세요.
           <br className="hidden sm:inline" /> 완성된 4컷 사진, 움직이는 라이브 4컷, 전체 촬영
-          메이킹 영상까지 QR 코드 하나로 스마트폰에 바로 저장할 수 있어요.
+          메이킹 영상까지
+          <br className="hidden sm:inline" /> QR 코드 하나로 스마트폰에 바로 저장할 수 있어요.
         </p>
 
         {/* Primary CTA Buttons */}
