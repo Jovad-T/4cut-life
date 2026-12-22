@@ -11,6 +11,10 @@ import {
   drawThemeBackgroundLayer,
   drawThemeForegroundLayer,
 } from './frameArtwork';
+import {
+  drawFilteredSlotFallback,
+  supportsNativeCanvasFilter,
+} from './canvasFilter';
 
 export interface VideoFormatInfo {
   mimeType: string;
@@ -76,7 +80,9 @@ function drawCoverSource(
   dy: number,
   dw: number,
   dh: number,
-  zoom = 1
+  zoom = 1,
+  filterId: DecorationState['filterId'] = 'none',
+  cssFilter = 'none'
 ) {
   const sw =
     source instanceof HTMLVideoElement
@@ -118,7 +124,17 @@ function drawCoverSource(
     cropH = zoomedH;
   }
 
-  ctx.drawImage(source, sx, sy, cropW, cropH, dx, dy, dw, dh);
+  if (filterId !== 'none') {
+    if (supportsNativeCanvasFilter() && cssFilter !== 'none') {
+      ctx.filter = cssFilter;
+      ctx.drawImage(source, sx, sy, cropW, cropH, dx, dy, dw, dh);
+      ctx.filter = 'none';
+    } else {
+      drawFilteredSlotFallback(ctx, source, sx, sy, cropW, cropH, dx, dy, dw, dh, filterId);
+    }
+  } else {
+    ctx.drawImage(source, sx, sy, cropW, cropH, dx, dy, dw, dh);
+  }
 }
 
 export function drawFrameBackground(
@@ -162,11 +178,17 @@ export function drawFrameComposition(
 
     const src = sources[idx];
     if (src) {
-      if (filterDef.cssFilter !== 'none') {
-        ctx.filter = filterDef.cssFilter;
-      }
-      drawCoverSource(ctx, src, x, y, w, h, zoomFactors?.[idx] ?? 1);
-      ctx.filter = 'none';
+      drawCoverSource(
+        ctx,
+        src,
+        x,
+        y,
+        w,
+        h,
+        zoomFactors?.[idx] ?? 1,
+        decoration.filterId,
+        filterDef.cssFilter
+      );
     }
     ctx.restore();
 

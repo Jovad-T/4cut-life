@@ -538,37 +538,37 @@ export const PHOTO_FILTERS: PhotoFilterDef[] = [
   {
     id: 'soft',
     name: '뽀샤시',
-    cssFilter: 'brightness(1.09) contrast(0.95) saturate(1.08)',
+    cssFilter: 'brightness(1.11) contrast(0.92) saturate(1.08)',
     previewGradient: 'from-pink-300 to-rose-200',
   },
   {
     id: 'warm',
     name: '피치 웜',
-    cssFilter: 'brightness(1.05) sepia(0.18) saturate(1.22)',
+    cssFilter: 'brightness(1.06) sepia(0.24) saturate(1.28)',
     previewGradient: 'from-amber-300 to-rose-400',
   },
   {
     id: 'vintage',
     name: '필름 감성',
-    cssFilter: 'contrast(1.08) sepia(0.28) brightness(0.97) saturate(0.92)',
+    cssFilter: 'contrast(1.10) sepia(0.38) brightness(0.95) saturate(0.86)',
     previewGradient: 'from-yellow-700 to-stone-700',
   },
   {
     id: 'mono',
     name: '흑백 모노',
-    cssFilter: 'grayscale(1) contrast(1.16) brightness(1.04)',
+    cssFilter: 'grayscale(1) contrast(1.20) brightness(1.04)',
     previewGradient: 'from-zinc-300 to-zinc-800',
   },
   {
     id: 'cool',
     name: '청량 쿨톤',
-    cssFilter: 'brightness(1.05) contrast(1.04) saturate(1.12) hue-rotate(-8deg)',
+    cssFilter: 'brightness(1.06) contrast(1.05) saturate(1.15) hue-rotate(-14deg)',
     previewGradient: 'from-sky-400 to-indigo-500',
   },
   {
     id: 'vivid',
     name: '선명 팝',
-    cssFilter: 'contrast(1.12) saturate(1.32) brightness(1.02)',
+    cssFilter: 'contrast(1.16) saturate(1.42) brightness(1.03)',
     previewGradient: 'from-fuchsia-500 to-cyan-400',
   },
 ];
