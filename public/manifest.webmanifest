@@ -1,0 +1,18 @@
+{
+  "name": "4CUT LIFE 포토부스",
+  "short_name": "4CUT LIFE",
+  "description": "태블릿으로 찍고 꾸미고 QR로 공유하는 인생네컷 + 움직이는 4컷 & 메이킹 영상 포토부스",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b0b10",
+  "theme_color": "#0b0b10",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

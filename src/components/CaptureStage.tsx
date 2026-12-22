@@ -1,0 +1,699 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Camera,
+  CheckCircle2,
+  FlipHorizontal2,
+  Pause,
+  Play,
+  RefreshCw,
+  Sparkles,
+  SwitchCamera,
+  Video,
+  Volume2,
+  VolumeX,
+  ArrowLeft,
+  Zap,
+} from 'lucide-react';
+import type { BoothSettings, CapturedShot, TimelapseFrame } from '../types/booth';
+import { drawDemoCameraFrame, getPreferredVideoFormat } from '../lib/mediaEngine';
+import { playCountdownTick, playShutterSound } from '../lib/sound';
+
+interface CaptureStageProps {
+  settings: BoothSettings;
+  onUpdateSettings: (patch: Partial<BoothSettings>) => void;
+  onBack: () => void;
+  onComplete: (shots: CapturedShot[], timelapseFrames: TimelapseFrame[]) => void;
+}
+
+export const CaptureStage: React.FC<CaptureStageProps> = ({
+  settings,
+  onUpdateSettings,
+  onBack,
+  onComplete,
+}) => {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const displayCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const timelapseCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const rafRef = useRef<number | null>(null);
+
+  // Per-shot live clip MediaRecorder refs
+  const clipRecorderRef = useRef<MediaRecorder | null>(null);
+  const clipChunksRef = useRef<Blob[]>([]);
+  const clipResolveRef = useRef<((blob: Blob | null) => void) | null>(null);
+
+  // Timelapse frames collected across the entire session
+  const timelapseFramesRef = useRef<TimelapseFrame[]>([]);
+  const lastTimelapseCaptureRef = useRef<number>(0);
+
+  const [cameraStatus, setCameraStatus] = useState<'initializing' | 'ready' | 'error'>('initializing');
+  const [cameraError, setCameraError] = useState<string | null>(null);
+
+  const [shots, setShots] = useState<CapturedShot[]>([]);
+  const shotsRef = useRef<CapturedShot[]>([]);
+  shotsRef.current = shots;
+
+  const [sessionState, setSessionState] = useState<'idle' | 'counting' | 'capturing' | 'paused' | 'finishing'>('idle');
+  const sessionStateRef = useRef(sessionState);
+  sessionStateRef.current = sessionState;
+
+  const [countdown, setCountdown] = useState<number>(settings.countdownSeconds);
+  const [flashKey, setFlashKey] = useState<number>(0);
+  const [isRecordingClip, setIsRecordingClip] = useState<boolean>(false);
+
+  const isDemo = settings.useDemoCamera;
+
+  // Start / restart physical webcam unless in demo mode
+  const startCamera = useCallback(async () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+
+    if (isDemo) {
+      setCameraError(null);
+      setCameraStatus('ready');
+      return;
+    }
+
+    setCameraStatus('initializing');
+    setCameraError(null);
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setCameraStatus('error');
+      setCameraError('이 브라우저에서는 카메라 접근이 지원되지 않습니다. HTTPS 또는 localhost에서 실행하거나 데모 카메라를 사용해 주세요.');
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: settings.facingMode,
+          width: { ideal: 1280 },
+          height: { ideal: 960 },
+        },
+        audio: false,
+      });
+
+      streamRef.current = stream;
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play();
+      }
+      setCameraStatus('ready');
+    } catch (err) {
+      console.warn('Camera start error:', err);
+      setCameraStatus('error');
+      setCameraError('카메라 권한이 거부되었거나 연결된 카메라를 찾을 수 없습니다. 아래 버튼으로 데모 스튜디오 모드를 바로 체험할 수 있어요!');
+    }
+  }, [isDemo, settings.facingMode]);
+
+  useEffect(() => {
+    startCamera();
+    return () => {
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+      }
+    };
+  }, [startCamera]);
+
+  // Continuous canvas render loop (handles mirroring, 4:3 cover crop, demo mode, and timelapse sampling)
+  useEffect(() => {
+    const canvas = displayCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    if (!timelapseCanvasRef.current) {
+      const tlCanvas = document.createElement('canvas');
+      tlCanvas.width = 480;
+      tlCanvas.height = 360;
+      timelapseCanvasRef.current = tlCanvas;
+    }
+
+    const renderLoop = (now: number) => {
+      const w = canvas.width;
+      const h = canvas.height;
+
+      if (isDemo) {
+        drawDemoCameraFrame(ctx, w, h, now, shotsRef.current.length);
+      } else {
+        const video = videoRef.current;
+        if (video && video.readyState >= 2 && video.videoWidth > 0) {
+          const vw = video.videoWidth;
+          const vh = video.videoHeight;
+          const targetRatio = w / h;
+          const sourceRatio = vw / vh;
+
+          let sx = 0;
+          let sy = 0;
+          let sw = vw;
+          let sh = vh;
+          if (sourceRatio > targetRatio) {
+            sw = vh * targetRatio;
+            sx = (vw - sw) / 2;
+          } else {
+            sh = vw / targetRatio;
+            sy = (vh - sh) / 2;
+          }
+
+          ctx.save();
+          if (settings.mirrorCamera && settings.facingMode === 'user') {
+            ctx.translate(w, 0);
+            ctx.scale(-1, 1);
+          }
+          ctx.drawImage(video, sx, sy, sw, sh, 0, 0, w, h);
+          ctx.restore();
+        } else {
+          ctx.fillStyle = '#12121a';
+          ctx.fillRect(0, 0, w, h);
+        }
+      }
+
+      // Capture timelapse snapshot every ~320ms while session is active
+      if (
+        (sessionStateRef.current === 'counting' || sessionStateRef.current === 'capturing') &&
+        now - lastTimelapseCaptureRef.current >= 320 &&
+        timelapseFramesRef.current.length < 220
+      ) {
+        lastTimelapseCaptureRef.current = now;
+        const tlCanvas = timelapseCanvasRef.current;
+        const tlCtx = tlCanvas?.getContext('2d');
+        if (tlCanvas && tlCtx) {
+          tlCtx.drawImage(canvas, 0, 0, tlCanvas.width, tlCanvas.height);
+          const currentShotIdx = shotsRef.current.length;
+          tlCanvas.toBlob(
+            (blob) => {
+              if (blob) {
+                timelapseFramesRef.current.push({
+                  blob,
+                  shotIndex: currentShotIdx,
+                  totalShots: settings.totalShots,
+                  timestamp: Date.now(),
+                });
+              }
+            },
+            'image/jpeg',
+            0.72
+          );
+        }
+      }
+
+      rafRef.current = requestAnimationFrame(renderLoop);
+    };
+
+    rafRef.current = requestAnimationFrame(renderLoop);
+    return () => {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    };
+  }, [isDemo, settings.mirrorCamera, settings.facingMode, settings.totalShots]);
+
+  // Start recording a per-shot live clip from the live canvas
+  const startLiveClipRecording = useCallback(() => {
+    const canvas = displayCanvasRef.current;
+    if (!canvas || typeof MediaRecorder === 'undefined') return;
+    if (clipRecorderRef.current && clipRecorderRef.current.state === 'recording') return;
+
+    try {
+      const format = getPreferredVideoFormat();
+      const stream = canvas.captureStream(24);
+      const recorder = new MediaRecorder(
+        stream,
+        format.mimeType ? { mimeType: format.mimeType, videoBitsPerSecond: 1_800_000 } : undefined
+      );
+      clipChunksRef.current = [];
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          clipChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob =
+          clipChunksRef.current.length > 0
+            ? new Blob(clipChunksRef.current, {
+                type: recorder.mimeType || format.mimeType || 'video/webm',
+              })
+            : null;
+        setIsRecordingClip(false);
+        if (clipResolveRef.current) {
+          const resolve = clipResolveRef.current;
+          clipResolveRef.current = null;
+          resolve(blob);
+        }
+      };
+
+      clipRecorderRef.current = recorder;
+      recorder.start(120);
+      setIsRecordingClip(true);
+    } catch (err) {
+      console.warn('Live clip recording unavailable:', err);
+      setIsRecordingClip(false);
+    }
+  }, []);
+
+  const stopLiveClipRecording = useCallback((): Promise<Blob | null> => {
+    const recorder = clipRecorderRef.current;
+    if (!recorder || recorder.state === 'inactive') {
+      return Promise.resolve(null);
+    }
+    return new Promise((resolve) => {
+      clipResolveRef.current = resolve;
+      try {
+        recorder.stop();
+      } catch {
+        clipResolveRef.current = null;
+        resolve(null);
+      }
+      // Safety timeout in case onstop doesn't fire
+      window.setTimeout(() => {
+        if (clipResolveRef.current) {
+          const fn = clipResolveRef.current;
+          clipResolveRef.current = null;
+          fn(null);
+        }
+      }, 900);
+    });
+  }, []);
+
+  // Capture a single shot (photo + finalize live clip)
+  const triggerCaptureShot = useCallback(async () => {
+    const canvas = displayCanvasRef.current;
+    if (!canvas) return;
+    if (sessionStateRef.current === 'capturing' || sessionStateRef.current === 'finishing') return;
+
+    setSessionState('capturing');
+    setFlashKey((k) => k + 1);
+    if (settings.soundEnabled) playShutterSound();
+
+    // Capture crisp still photo right on the shutter moment
+    const photoDataUrl = canvas.toDataURL('image/jpeg', 0.93);
+
+    // Let clip run 350ms past shutter for a smooth live-photo feel, then stop
+    await new Promise((r) => window.setTimeout(r, 350));
+    const clipBlob = await stopLiveClipRecording();
+    const clipUrl = clipBlob ? URL.createObjectURL(clipBlob) : null;
+
+    const nextIndex = shotsRef.current.length;
+    const newShot: CapturedShot = {
+      id: `shot-${nextIndex + 1}-${Date.now()}`,
+      index: nextIndex,
+      photoDataUrl,
+      clipBlob,
+      clipUrl,
+      capturedAt: Date.now(),
+    };
+
+    const updatedShots = [...shotsRef.current, newShot];
+    setShots(updatedShots);
+
+    if (updatedShots.length >= settings.totalShots) {
+      setSessionState('finishing');
+      window.setTimeout(() => {
+        onComplete(updatedShots, [...timelapseFramesRef.current]);
+      }, 650);
+    } else {
+      // Brief pause so user sees the flash & prepares next pose
+      window.setTimeout(() => {
+        if (sessionStateRef.current === 'paused') return;
+        setCountdown(settings.countdownSeconds);
+        setSessionState('counting');
+      }, 850);
+    }
+  }, [onComplete, settings.countdownSeconds, settings.soundEnabled, settings.totalShots, stopLiveClipRecording]);
+
+  // Countdown tick timer
+  useEffect(() => {
+    if (sessionState !== 'counting') return;
+
+    // Start recording the per-shot live clip when <= 3 seconds remain
+    if (countdown <= 3 && !isRecordingClip) {
+      startLiveClipRecording();
+    }
+
+    if (settings.soundEnabled) {
+      playCountdownTick(countdown === 1);
+    }
+
+    const timer = window.setTimeout(() => {
+      if (countdown <= 1) {
+        triggerCaptureShot();
+      } else {
+        setCountdown((c) => c - 1);
+      }
+    }, 1000);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    sessionState,
+    countdown,
+    isRecordingClip,
+    settings.soundEnabled,
+    startLiveClipRecording,
+    triggerCaptureShot,
+  ]);
+
+  // Cleanup recorder if component unmounts
+  useEffect(() => {
+    return () => {
+      if (clipRecorderRef.current && clipRecorderRef.current.state !== 'inactive') {
+        try {
+          clipRecorderRef.current.stop();
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }, []);
+
+  const handleStartSession = () => {
+    timelapseFramesRef.current = [];
+    lastTimelapseCaptureRef.current = 0;
+    setShots([]);
+    setCountdown(settings.countdownSeconds);
+    setSessionState('counting');
+  };
+
+  const handleTogglePause = async () => {
+    if (sessionState === 'counting') {
+      await stopLiveClipRecording();
+      setSessionState('paused');
+    } else if (sessionState === 'paused') {
+      setCountdown(settings.countdownSeconds);
+      setSessionState('counting');
+    }
+  };
+
+  const handleInstantSnap = () => {
+    if (sessionState === 'counting') {
+      if (!isRecordingClip) {
+        startLiveClipRecording();
+      }
+      triggerCaptureShot();
+    }
+  };
+
+  const handleFinishEarly = async () => {
+    if (shots.length < 4) return;
+    await stopLiveClipRecording();
+    setSessionState('finishing');
+    onComplete(shots, [...timelapseFramesRef.current]);
+  };
+
+  const currentShotDisplay = Math.min(shots.length + 1, settings.totalShots);
+
+  return (
+    <div className="flex h-full w-full flex-col bg-[#0b0b10] text-white overflow-hidden">
+      {/* Hidden video source element */}
+      <video ref={videoRef} playsInline muted className="hidden" />
+
+      {/* Top Bar */}
+      <header className="flex items-center justify-between px-4 sm:px-6 py-3 border-b border-white/10 bg-black/40 backdrop-blur-md shrink-0">
+        <div className="flex items-center gap-3">
+          <button
+            onClick={onBack}
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/8 hover:bg-white/15 active:scale-95 transition text-sm font-semibold"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            처음으로
+          </button>
+          <div className="flex items-center gap-2">
+            <span className="font-display font-black text-lg tracking-tight bg-gradient-to-r from-pink-400 to-violet-400 bg-clip-text text-transparent">
+              4CUT STUDIO
+            </span>
+            <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/8 text-xs font-bold text-zinc-300">
+              {shots.length} / {settings.totalShots} 촬영 완료
+            </span>
+          </div>
+        </div>
+
+        {/* Camera Toolbar */}
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => onUpdateSettings({ mirrorCamera: !settings.mirrorCamera })}
+            title="좌우 반전"
+            className={`p-2.5 rounded-xl border transition active:scale-95 ${
+              settings.mirrorCamera
+                ? 'bg-pink-500/20 border-pink-400/50 text-pink-300'
+                : 'bg-white/6 border-white/10 text-zinc-300 hover:bg-white/12'
+            }`}
+          >
+            <FlipHorizontal2 className="w-4 h-4" />
+          </button>
+          {!isDemo && (
+            <button
+              onClick={() =>
+                onUpdateSettings({
+                  facingMode: settings.facingMode === 'user' ? 'environment' : 'user',
+                })
+              }
+              title="전면/후면 카메라 전환"
+              className="p-2.5 rounded-xl bg-white/6 border border-white/10 text-zinc-300 hover:bg-white/12 active:scale-95 transition"
+            >
+              <SwitchCamera className="w-4 h-4" />
+            </button>
+          )}
+          <button
+            onClick={() => onUpdateSettings({ soundEnabled: !settings.soundEnabled })}
+            title="셔터 효과음"
+            className="p-2.5 rounded-xl bg-white/6 border border-white/10 text-zinc-300 hover:bg-white/12 active:scale-95 transition"
+          >
+            {settings.soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4 text-zinc-500" />}
+          </button>
+          <button
+            onClick={() => onUpdateSettings({ useDemoCamera: !isDemo })}
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition active:scale-95 ${
+              isDemo
+                ? 'bg-violet-500/25 border-violet-400/60 text-violet-200'
+                : 'bg-white/6 border-white/10 text-zinc-300 hover:bg-white/12'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            {isDemo ? '데모 카메라 ON' : '데모 카메라'}
+          </button>
+        </div>
+      </header>
+
+      {/* Main Studio Body: Viewfinder Left/Center + 10-shot Filmstrip Right */}
+      <div className="flex-1 flex flex-col lg:flex-row gap-4 p-4 sm:p-5 min-h-0 overflow-hidden">
+        {/* Viewfinder Area */}
+        <div className="flex-1 flex flex-col items-center justify-center min-h-0 gap-4">
+          <div className="relative w-full max-w-[820px] aspect-[4/3] max-h-[68vh] rounded-3xl overflow-hidden bg-zinc-950 border-2 border-white/15 shadow-2xl shadow-black/70">
+            <canvas
+              ref={displayCanvasRef}
+              width={960}
+              height={720}
+              className="w-full h-full object-cover block"
+            />
+
+            {/* Camera Error Overlay */}
+            {cameraStatus === 'error' && !isDemo && (
+              <div className="absolute inset-0 bg-zinc-950/90 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center gap-4">
+                <div className="w-16 h-16 rounded-2xl bg-rose-500/20 border border-rose-400/40 flex items-center justify-center text-rose-300">
+                  <Camera className="w-8 h-8" />
+                </div>
+                <div className="max-w-md space-y-1.5">
+                  <h3 className="text-lg font-extrabold">카메라를 연결할 수 없어요</h3>
+                  <p className="text-sm text-zinc-400 leading-relaxed">{cameraError}</p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  <button
+                    onClick={startCamera}
+                    className="flex items-center gap-2 px-5 py-3 rounded-2xl bg-white/12 hover:bg-white/20 font-bold text-sm transition"
+                  >
+                    <RefreshCw className="w-4 h-4" />
+                    다시 연결 시도
+                  </button>
+                  <button
+                    onClick={() => onUpdateSettings({ useDemoCamera: true })}
+                    className="flex items-center gap-2 px-5 py-3 rounded-2xl bg-gradient-to-r from-pink-500 to-violet-500 font-bold text-sm shadow-lg shadow-pink-500/30 active:scale-95 transition"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    데모 스튜디오로 바로 체험하기
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Top HUD Overlay */}
+            <div className="absolute top-4 left-4 right-4 flex items-center justify-between pointer-events-none">
+              <div className="flex items-center gap-2">
+                {sessionState !== 'idle' && (
+                  <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-black/65 backdrop-blur-md border border-white/15 text-xs font-extrabold">
+                    <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse" />
+                    메이킹 영상 녹화 중
+                  </span>
+                )}
+                {isRecordingClip && (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-pink-500/80 backdrop-blur-md text-xs font-extrabold">
+                    <Video className="w-3.5 h-3.5" />
+                    LIVE CLIP
+                  </span>
+                )}
+              </div>
+
+              <div className="px-4 py-1.5 rounded-full bg-black/65 backdrop-blur-md border border-white/15 font-display font-black text-sm tracking-wide">
+                SHOT{' '}
+                <span className="text-pink-400">
+                  {String(currentShotDisplay).padStart(2, '0')}
+                </span>{' '}
+                / {settings.totalShots}
+              </div>
+            </div>
+
+            {/* Center Countdown Display */}
+            {sessionState === 'counting' && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                <div
+                  key={`${shots.length}-${countdown}`}
+                  className="animate-countdown-pop flex flex-col items-center"
+                >
+                  <span className="font-display font-black text-[110px] sm:text-[148px] leading-none text-white drop-shadow-[0_10px_30px_rgba(0,0,0,0.75)]">
+                    {countdown}
+                  </span>
+                  <span className="mt-1 px-4 py-1 rounded-full bg-black/55 backdrop-blur-sm text-sm font-bold text-pink-200">
+                    움직여도 좋아요! 라이브 컷 녹화 중
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Paused Overlay */}
+            {sessionState === 'paused' && (
+              <div className="absolute inset-0 bg-black/55 backdrop-blur-sm flex flex-col items-center justify-center gap-3">
+                <span className="text-3xl font-black">일시정지됨</span>
+                <p className="text-sm text-zinc-300">포즈를 준비한 뒤 이어서 촬영해 주세요!</p>
+              </div>
+            )}
+
+            {/* Finishing Overlay */}
+            {sessionState === 'finishing' && (
+              <div className="absolute inset-0 bg-black/70 backdrop-blur-md flex flex-col items-center justify-center gap-3">
+                <CheckCircle2 className="w-16 h-16 text-emerald-400 animate-bounce" />
+                <span className="text-2xl font-black">촬영 완료! 사진 고르러 이동해요 ✨</span>
+              </div>
+            )}
+
+            {/* Shutter Flash */}
+            {flashKey > 0 && (
+              <div
+                key={flashKey}
+                className="animate-shutter-flash absolute inset-0 bg-white pointer-events-none"
+              />
+            )}
+          </div>
+
+          {/* Primary Touch Action Controls */}
+          <div className="flex flex-wrap items-center justify-center gap-3 w-full max-w-[820px]">
+            {sessionState === 'idle' ? (
+              <button
+                disabled={cameraStatus !== 'ready'}
+                onClick={handleStartSession}
+                className="flex items-center justify-center gap-3 px-10 py-4 rounded-2xl bg-gradient-to-r from-pink-500 via-fuchsia-500 to-violet-600 hover:brightness-110 disabled:opacity-40 font-black text-lg sm:text-xl shadow-xl shadow-pink-500/30 active:scale-95 transition"
+              >
+                <Camera className="w-6 h-6" />
+                {settings.totalShots}장 연속 촬영 시작하기
+              </button>
+            ) : (
+              <>
+                <button
+                  onClick={handleInstantSnap}
+                  disabled={sessionState !== 'counting'}
+                  className="flex items-center gap-2 px-7 py-3.5 rounded-2xl bg-gradient-to-r from-pink-500 to-rose-500 hover:brightness-110 disabled:opacity-40 font-black text-base shadow-lg shadow-pink-500/25 active:scale-95 transition"
+                >
+                  <Zap className="w-5 h-5" />
+                  지금 바로 찰칵!
+                </button>
+
+                <button
+                  onClick={handleTogglePause}
+                  disabled={sessionState === 'capturing' || sessionState === 'finishing'}
+                  className="flex items-center gap-2 px-5 py-3.5 rounded-2xl bg-white/10 hover:bg-white/16 border border-white/15 font-bold text-sm active:scale-95 transition"
+                >
+                  {sessionState === 'paused' ? (
+                    <>
+                      <Play className="w-4 h-4 text-emerald-400" />
+                      이어서 촬영
+                    </>
+                  ) : (
+                    <>
+                      <Pause className="w-4 h-4 text-amber-300" />
+                      잠시 멈춤
+                    </>
+                  )}
+                </button>
+
+                {shots.length >= 4 && (
+                  <button
+                    onClick={handleFinishEarly}
+                    className="flex items-center gap-2 px-5 py-3.5 rounded-2xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 font-bold text-sm active:scale-95 transition"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    {shots.length}장으로 바로 고르기 →
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Shot Filmstrip Tray (Right on tablet landscape, bottom strip on portrait) */}
+        <aside className="lg:w-[270px] xl:w-[300px] shrink-0 flex flex-col bg-white/[0.04] border border-white/10 rounded-3xl p-3.5 min-h-[120px] lg:min-h-0">
+          <div className="flex items-center justify-between mb-2.5 px-1">
+            <span className="text-xs font-extrabold tracking-wider text-zinc-300 uppercase">
+              촬영된 컷 ({shots.length}/{settings.totalShots})
+            </span>
+            <span className="text-[11px] text-zinc-400">자동 LIVE 클립 저장</span>
+          </div>
+
+          <div className="flex lg:grid lg:grid-cols-2 gap-2 overflow-x-auto lg:overflow-y-auto pb-1 lg:pb-0 flex-1">
+            {Array.from({ length: settings.totalShots }).map((_, i) => {
+              const shot = shots[i];
+              const isCurrent = i === shots.length && sessionState !== 'idle' && sessionState !== 'finishing';
+              return (
+                <div
+                  key={i}
+                  className={`relative shrink-0 w-24 lg:w-full aspect-[4/3] rounded-xl overflow-hidden border transition ${
+                    shot
+                      ? 'border-pink-400/50 bg-zinc-900'
+                      : isCurrent
+                        ? 'border-pink-500 border-dashed bg-pink-500/10 animate-pulse'
+                        : 'border-white/10 bg-white/[0.03]'
+                  }`}
+                >
+                  {shot ? (
+                    <>
+                      <img
+                        src={shot.photoDataUrl}
+                        alt={`컷 ${i + 1}`}
+                        className="w-full h-full object-cover"
+                      />
+                      <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-black/70 text-[10px] font-black text-white">
+                        #{i + 1}
+                      </span>
+                      {shot.clipUrl && (
+                        <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-pink-500/90 text-[9px] font-black tracking-wide">
+                          LIVE
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <div className="w-full h-full flex flex-col items-center justify-center text-zinc-500">
+                      <span className="font-display font-black text-sm">#{i + 1}</span>
+                      {isCurrent && (
+                        <span className="text-[10px] font-bold text-pink-400 mt-0.5">촬영 중</span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+};

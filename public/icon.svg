@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ff4d8d"/>
+      <stop offset="50%" stop-color="#8b5cf6"/>
+      <stop offset="100%" stop-color="#06b6d4"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <rect x="86" y="72" width="156" height="164" rx="20" fill="#ffffff" fill-opacity="0.95"/>
+  <rect x="270" y="72" width="156" height="164" rx="20" fill="#ffffff" fill-opacity="0.95"/>
+  <rect x="86" y="256" width="156" height="164" rx="20" fill="#ffffff" fill-opacity="0.95"/>
+  <rect x="270" y="256" width="156" height="164" rx="20" fill="#ffffff" fill-opacity="0.95"/>
+  <text x="256" y="476" text-anchor="middle" fill="#ffffff" font-family="sans-serif" font-weight="900" font-size="38" letter-spacing="6">4CUT LIFE</text>
+</svg>
