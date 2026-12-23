@@ -25,6 +25,7 @@ import type {
   CapturedShot,
   CustomLogoLayoutMode,
   DecorationState,
+  FaceAnchor,
   FrameCategoryId,
   FrameTheme,
   PlacedSticker,
@@ -41,6 +42,8 @@ import {
   getThemeById,
 } from '../lib/frames';
 import { drawFrameComposition, loadImage } from '../lib/mediaEngine';
+import { detectFacesInPhotoUrl } from '../lib/faceAr';
+import { FACE_AR_MASKS } from '../lib/faceArMasks';
 import { useAspectFitBox } from '../hooks/useTabletViewport';
 
 interface DecorateStageProps {
@@ -114,6 +117,8 @@ export const DecorateStage: React.FC<DecorateStageProps> = ({
   const customLogoImgRef = useRef<HTMLImageElement | null>(null);
   const videosRef = useRef<Array<HTMLVideoElement | null>>([null, null, null, null]);
   const [logoLoadedTick, setLogoLoadedTick] = useState(0);
+  const [slotFaces, setSlotFaces] = useState<Array<FaceAnchor[]>>([[], [], [], []]);
+  const [aiFaceStatus, setAiFaceStatus] = useState<'idle' | 'analyzing' | 'done' | 'error'>('idle');
 
   const dragStateRef = useRef<{
     stickerId: string;
@@ -146,6 +151,39 @@ export const DecorateStage: React.FC<DecorateStageProps> = ({
       cancelled = true;
     };
   }, [selectedShots]);
+
+  // Run on-device AI face detection on the 4 selected photos when user picks a Face AR sticker
+  useEffect(() => {
+    if (decoration.faceArMaskId === 'none') {
+      setAiFaceStatus('idle');
+      return;
+    }
+
+    let cancelled = false;
+    setAiFaceStatus('analyzing');
+
+    Promise.all(selectedShots.slice(0, 4).map((s) => loadImage(s.photoDataUrl)))
+      .then((imgs) =>
+        Promise.all(
+          selectedShots.slice(0, 4).map((s, idx) =>
+            detectFacesInPhotoUrl(s.photoDataUrl, imgs[idx]).catch(() => [])
+          )
+        )
+      )
+      .then((results) => {
+        if (!cancelled) {
+          setSlotFaces(results);
+          setAiFaceStatus('done');
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setAiFaceStatus('error');
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [decoration.faceArMaskId, selectedShots]);
 
   // Load custom uploaded PNG brand logo
   useEffect(() => {
@@ -240,7 +278,8 @@ export const DecorateStage: React.FC<DecorateStageProps> = ({
         sources,
         previewScale,
         undefined,
-        customLogoImgRef.current
+        customLogoImgRef.current,
+        slotFaces
       );
 
       if (previewLiveMotion) {
@@ -262,6 +301,7 @@ export const DecorateStage: React.FC<DecorateStageProps> = ({
     selectedShots,
     previewLiveMotion,
     logoLoadedTick,
+    slotFaces,
     previewFitBox.width,
     previewFitBox.height,
   ]);
@@ -1168,42 +1208,102 @@ export const DecorateStage: React.FC<DecorateStageProps> = ({
 
             {activeTab === 'sticker' && (
               <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-extrabold text-zinc-300">
-                    캐릭터·축제 스티커 (추가 후 프레임에서 드래그!)
-                  </span>
-                  {decoration.stickers.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onChangeDecoration({ ...decoration, stickers: [] });
-                        setActiveStickerId(null);
-                      }}
-                      className="text-[11px] font-bold text-rose-300 hover:underline"
-                    >
-                      전체 삭제
-                    </button>
-                  )}
+                {/* On-Device AI Face Auto-Sticker Section */}
+                <div className="rounded-2xl bg-gradient-to-br from-pink-500/15 via-violet-500/15 to-cyan-500/10 border border-pink-400/35 p-3.5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-pink-300 shrink-0" />
+                      <div>
+                        <div className="text-xs sm:text-sm font-black text-white">
+                          AI 얼굴 인식 자동 스티커
+                        </div>
+                        <div className="text-[11px] text-zinc-300">
+                          4컷 속 얼굴 코·눈·머리를 AI가 찾아 자동 부착해요
+                        </div>
+                      </div>
+                    </div>
+                    {decoration.faceArMaskId !== 'none' && (
+                      <span className="shrink-0 px-2 py-0.5 rounded-full bg-black/45 border border-white/15 text-[10px] font-bold text-pink-200">
+                        {aiFaceStatus === 'analyzing'
+                          ? 'AI 분석 중...'
+                          : aiFaceStatus === 'error'
+                            ? '분석 실패'
+                            : (() => {
+                                const totalFaces = slotFaces.reduce((sum, arr) => sum + arr.length, 0);
+                                return totalFaces > 0
+                                  ? `얼굴 ${totalFaces}개 부착됨 ✨`
+                                  : '얼굴 미감지';
+                              })()}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 gap-1.5">
+                    {FACE_AR_MASKS.map((mask) => {
+                      const selected = decoration.faceArMaskId === mask.id;
+                      return (
+                        <button
+                          key={mask.id}
+                          type="button"
+                          onClick={() =>
+                            onChangeDecoration({ ...decoration, faceArMaskId: mask.id })
+                          }
+                          className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border text-left transition active:scale-95 ${
+                            selected
+                              ? 'bg-pink-500/25 border-pink-400 text-white shadow'
+                              : 'bg-black/30 border-white/10 text-zinc-300 hover:bg-white/10'
+                          }`}
+                        >
+                          <span className="flex items-center gap-1.5 text-xs font-extrabold truncate">
+                            <span className="text-base">{mask.emoji}</span>
+                            <span className="truncate">{mask.name}</span>
+                          </span>
+                          {selected && <Check className="w-3.5 h-3.5 text-pink-300 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-5 gap-2">
-                  {STICKER_PALETTE.map((st) => (
-                    <button
-                      key={st.label}
-                      type="button"
-                      onClick={() => handleAddSticker(st.content)}
-                      title={st.label}
-                      className="aspect-square rounded-2xl bg-white/[0.06] hover:bg-white/[0.14] border border-white/10 flex flex-col items-center justify-center gap-0.5 active:scale-90 transition"
-                    >
-                      <span
-                        className={
-                          st.content === '2026' ? 'text-xs font-black text-pink-300' : 'text-2xl'
-                        }
+                {/* Manual Draggable Stickers */}
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold text-zinc-300">
+                      직접 꾸미기 스티커 (추가 후 프레임에서 드래그!)
+                    </span>
+                    {decoration.stickers.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onChangeDecoration({ ...decoration, stickers: [] });
+                          setActiveStickerId(null);
+                        }}
+                        className="text-[11px] font-bold text-rose-300 hover:underline"
                       >
-                        {st.content}
-                      </span>
-                    </button>
-                  ))}
+                        전체 삭제
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-5 gap-2">
+                    {STICKER_PALETTE.map((st) => (
+                      <button
+                        key={st.label}
+                        type="button"
+                        onClick={() => handleAddSticker(st.content)}
+                        title={st.label}
+                        className="aspect-square rounded-2xl bg-white/[0.06] hover:bg-white/[0.14] border border-white/10 flex flex-col items-center justify-center gap-0.5 active:scale-90 transition"
+                      >
+                        <span
+                          className={
+                            st.content === '2026' ? 'text-xs font-black text-pink-300' : 'text-2xl'
+                          }
+                        >
+                          {st.content}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
             )}

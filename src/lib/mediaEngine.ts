@@ -1,6 +1,8 @@
 import type {
   CapturedShot,
   DecorationState,
+  FaceAnchor,
+  FaceArMaskId,
   FrameLayoutDef,
   FrameTheme,
   TimelapseFrame,
@@ -15,6 +17,8 @@ import {
   drawFilteredSlotFallback,
   supportsNativeCanvasFilter,
 } from './canvasFilter';
+import { detectFacesInPhotoUrl } from './faceAr';
+import { drawFaceArMasks } from './faceArMasks';
 
 export interface VideoFormatInfo {
   mimeType: string;
@@ -82,7 +86,9 @@ function drawCoverSource(
   dh: number,
   zoom = 1,
   filterId: DecorationState['filterId'] = 'none',
-  cssFilter = 'none'
+  cssFilter = 'none',
+  faceArMaskId: FaceArMaskId = 'none',
+  slotFaces?: FaceAnchor[]
 ) {
   const sw =
     source instanceof HTMLVideoElement
@@ -135,6 +141,17 @@ function drawCoverSource(
   } else {
     ctx.drawImage(source, sx, sy, cropW, cropH, dx, dy, dw, dh);
   }
+
+  // Draw AI-detected Face AR stickers mapped cleanly through the exact cover-crop transform!
+  if (faceArMaskId !== 'none' && slotFaces && slotFaces.length > 0) {
+    drawFaceArMasks(ctx, slotFaces, faceArMaskId, {
+      mapPoint: (nx, ny) => ({
+        x: dx + ((nx * sw - sx) / cropW) * dw,
+        y: dy + ((ny * sh - sy) / cropH) * dh,
+      }),
+      scaleWidth: (normW) => ((normW * sw) / cropW) * dw,
+    });
+  }
 }
 
 export function drawFrameBackground(
@@ -154,7 +171,8 @@ export function drawFrameComposition(
   sources: Array<HTMLImageElement | HTMLVideoElement | HTMLCanvasElement | null>,
   scale = 1,
   zoomFactors?: number[],
-  customLogoImage?: HTMLImageElement | null
+  customLogoImage?: HTMLImageElement | null,
+  slotFaces?: Array<FaceAnchor[] | undefined>
 ) {
   const width = Math.round(layout.width * scale);
   const height = Math.round(layout.height * scale);
@@ -187,7 +205,9 @@ export function drawFrameComposition(
         h,
         zoomFactors?.[idx] ?? 1,
         decoration.filterId,
-        filterDef.cssFilter
+        filterDef.cssFilter,
+        decoration.faceArMaskId,
+        slotFaces?.[idx]
       );
     }
     ctx.restore();
@@ -282,7 +302,16 @@ export async function renderFourCutPhotoBlob(
       ? await loadImage(decoration.customLogoDataUrl).catch(() => null)
       : null;
 
-  drawFrameComposition(ctx, layout, theme, decoration, images, 1, undefined, customLogoImg);
+  let slotFaces: Array<FaceAnchor[] | undefined> | undefined;
+  if (decoration.faceArMaskId !== 'none') {
+    slotFaces = await Promise.all(
+      selectedShots.slice(0, 4).map((shot, idx) =>
+        detectFacesInPhotoUrl(shot.photoDataUrl, images[idx]).catch(() => [])
+      )
+    );
+  }
+
+  drawFrameComposition(ctx, layout, theme, decoration, images, 1, undefined, customLogoImg, slotFaces);
 
   return new Promise((resolve, reject) => {
     canvas.toBlob(
@@ -347,6 +376,15 @@ export async function renderAnimatedFourCutVideoBlob(
     decoration.brandLogoId === 'custom-image' && decoration.customLogoDataUrl
       ? await loadImage(decoration.customLogoDataUrl).catch(() => null)
       : null;
+
+  let slotFaces: Array<FaceAnchor[] | undefined> | undefined;
+  if (decoration.faceArMaskId !== 'none') {
+    slotFaces = await Promise.all(
+      selectedShots.slice(0, 4).map((shot, idx) =>
+        detectFacesInPhotoUrl(shot.photoDataUrl, fallbackImages[idx]).catch(() => [])
+      )
+    );
+  }
 
   const videos = await Promise.all(
     selectedShots.slice(0, 4).map((shot) =>
@@ -420,7 +458,7 @@ export async function renderAnimatedFourCutVideoBlob(
         return 1 + Math.sin(progress * Math.PI) * 0.07;
       });
 
-      drawFrameComposition(ctx, layout, theme, decoration, sources, scale, zooms, customLogoImg);
+      drawFrameComposition(ctx, layout, theme, decoration, sources, scale, zooms, customLogoImg, slotFaces);
 
       if (elapsed < durationMs) {
         requestAnimationFrame(drawTick);

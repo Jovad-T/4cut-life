@@ -53,6 +53,7 @@ const DEFAULT_DECORATION: DecorationState = {
   customLogoLayoutMode: 'emblem-text',
   customLogoCircleBadge: true,
   filterId: 'soft',
+  faceArMaskId: 'none',
   caption: '✿ 몽글몽글 오늘 ✿',
   showDate: true,
   stickers: [],

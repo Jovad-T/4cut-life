@@ -12,6 +12,40 @@ export type FrameLayoutId =
 
 export type PhotoFilterId = 'none' | 'soft' | 'warm' | 'vintage' | 'mono' | 'cool' | 'vivid';
 
+export type FaceArMaskId =
+  | 'none'
+  | 'rudolph'
+  | 'santa'
+  | 'cat'
+  | 'bunny'
+  | 'kitty-ribbon'
+  | 'heart-glasses'
+  | 'hip-sunglasses'
+  | 'minion-goggles'
+  | 'crown';
+
+export interface FacePoint {
+  x: number; // 0..1 normalized to source image
+  y: number; // 0..1 normalized to source image
+}
+
+export interface FaceAnchor {
+  nose: FacePoint;
+  leftEye: FacePoint;
+  rightEye: FacePoint;
+  eyeCenter: FacePoint;
+  forehead: FacePoint;
+  chin: FacePoint;
+  leftTemple: FacePoint;
+  rightTemple: FacePoint;
+  leftCheek: FacePoint;
+  rightCheek: FacePoint;
+  mouthCenter: FacePoint;
+  faceWidth: number; // normalized to source width
+  eyeDist: number; // normalized to source width
+  roll: number; // radians
+}
+
 export type FrameCategoryId = 'all' | 'character' | 'festival' | 'classic';
 
 export type FramePatternType =
@@ -150,6 +184,7 @@ export interface DecorationState {
   customLogoLayoutMode: CustomLogoLayoutMode;
   customLogoCircleBadge: boolean;
   filterId: PhotoFilterId;
+  faceArMaskId: FaceArMaskId;
   caption: string;
   showDate: boolean;
   stickers: PlacedSticker[];

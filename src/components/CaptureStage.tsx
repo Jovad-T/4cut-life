@@ -17,9 +17,22 @@ import {
   ArrowLeft,
   Zap,
 } from 'lucide-react';
-import type { BoothSettings, CapturedShot, TimelapseFrame } from '../types/booth';
+import type {
+  BoothSettings,
+  CapturedShot,
+  FaceAnchor,
+  FaceArMaskId,
+  TimelapseFrame,
+} from '../types/booth';
 import { drawDemoCameraFrame, getPreferredVideoFormat } from '../lib/mediaEngine';
 import { POSE_CONCEPTS, getConceptById, type PosePrompt } from '../lib/poseConcepts';
+import {
+  createDemoFaceAnchor,
+  detectFacesInLiveCanvas,
+  getVideoFaceLandmarker,
+  smoothFaceAnchors,
+} from '../lib/faceAr';
+import { FACE_AR_MASKS, drawFaceArMasks } from '../lib/faceArMasks';
 import { playCountdownTick, playShutterSound } from '../lib/sound';
 import { useAspectFitBox } from '../hooks/useTabletViewport';
 import { PoseFigureSvg } from './PoseFigureSvg';
@@ -74,6 +87,17 @@ export const CaptureStage: React.FC<CaptureStageProps> = ({
   const [isRecordingClip, setIsRecordingClip] = useState<boolean>(false);
   const [poseOffset, setPoseOffset] = useState<number>(0);
   const [showPoseSilhouette, setShowPoseSilhouette] = useState<boolean>(true);
+  const [selectorMode, setSelectorMode] = useState<'pose' | 'ar'>('pose');
+
+  // Real-time AI Face AR state
+  const [arMaskId, setArMaskId] = useState<FaceArMaskId>('none');
+  const arMaskIdRef = useRef<FaceArMaskId>('none');
+  arMaskIdRef.current = arMaskId;
+  const [arStatus, setArStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const [detectedFaceCount, setDetectedFaceCount] = useState<number>(0);
+  const detectedFacesRef = useRef<FaceAnchor[]>([]);
+  const lastArDetectMsRef = useRef<number>(0);
+  const arDetectBusyRef = useRef<boolean>(false);
 
   const activeConcept = useMemo(() => getConceptById(conceptId), [conceptId]);
 
@@ -91,6 +115,34 @@ export const CaptureStage: React.FC<CaptureStageProps> = ({
   currentPoseRef.current = currentPose;
 
   const isDemo = settings.useDemoCamera;
+
+  // Lazy-load on-device MediaPipe FaceLandmarker when user enables an AR mask
+  useEffect(() => {
+    if (arMaskId === 'none') {
+      detectedFacesRef.current = [];
+      setDetectedFaceCount(0);
+      return;
+    }
+    if (isDemo) {
+      setArStatus('ready');
+      return;
+    }
+
+    let active = true;
+    setArStatus('loading');
+    getVideoFaceLandmarker()
+      .then(() => {
+        if (active) setArStatus('ready');
+      })
+      .catch((err) => {
+        console.warn('Face AR model load error:', err);
+        if (active) setArStatus('error');
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [arMaskId, isDemo]);
 
   // Start / restart physical webcam unless in demo mode
   const startCamera = useCallback(async () => {
@@ -197,6 +249,40 @@ export const CaptureStage: React.FC<CaptureStageProps> = ({
         } else {
           ctx.fillStyle = '#12121a';
           ctx.fillRect(0, 0, w, h);
+        }
+      }
+
+      // === Real-time On-Device AI Face AR Tracking & Overlay ===
+      const activeMask = arMaskIdRef.current;
+      if (activeMask !== 'none') {
+        if (isDemo) {
+          const demoAnchor = createDemoFaceAnchor(w, h, now);
+          detectedFacesRef.current = [demoAnchor];
+        } else if (
+          videoRef.current &&
+          videoRef.current.readyState >= 2 &&
+          !arDetectBusyRef.current &&
+          now - lastArDetectMsRef.current >= 55
+        ) {
+          lastArDetectMsRef.current = now;
+          arDetectBusyRef.current = true;
+          // Run face detection on the clean raw frame BEFORE painting AR masks!
+          detectFacesInLiveCanvas(canvas, now)
+            .then((anchors) => {
+              detectedFacesRef.current = smoothFaceAnchors(detectedFacesRef.current, anchors, 0.55);
+              setDetectedFaceCount((prev) => (prev === anchors.length ? prev : anchors.length));
+            })
+            .catch(() => {})
+            .finally(() => {
+              arDetectBusyRef.current = false;
+            });
+        }
+
+        if (detectedFacesRef.current.length > 0) {
+          drawFaceArMasks(ctx, detectedFacesRef.current, activeMask, {
+            mapPoint: (nx, ny) => ({ x: nx * w, y: ny * h }),
+            scaleWidth: (normW) => normW * w,
+          });
         }
       }
 
@@ -509,33 +595,82 @@ export const CaptureStage: React.FC<CaptureStageProps> = ({
       {/* Main Studio Body: Viewfinder Left/Center + 10-shot Filmstrip Right */}
       <div className="flex-1 flex flex-col lg:flex-row gap-3 sm:gap-4 p-3 sm:p-4 min-h-0 overflow-hidden">
         {/* Viewfinder Area */}
-        <div className="flex-1 flex flex-col items-center justify-between min-h-0 gap-2.5 overflow-hidden">
-          {/* Concept Picker Bar */}
-          <div className="w-full flex items-center justify-center gap-1.5 overflow-x-auto pb-0.5 shrink-0">
-            <span className="shrink-0 text-[11px] font-extrabold text-zinc-400 pl-1">
-              포즈 컨셉:
-            </span>
-            {POSE_CONCEPTS.map((concept) => {
-              const selected = concept.id === activeConcept.id;
-              return (
-                <button
-                  key={concept.id}
-                  type="button"
-                  onClick={() => {
-                    onChangeConceptId(concept.id);
-                    setPoseOffset(0);
-                  }}
-                  className={`shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-extrabold border transition active:scale-95 ${
-                    selected
-                      ? `bg-gradient-to-r ${concept.accentGradient} border-white/40 text-white shadow-md`
-                      : 'bg-white/[0.06] border-white/10 text-zinc-300 hover:bg-white/[0.12]'
-                  }`}
-                >
-                  <span>{concept.emoji}</span>
-                  <span>{concept.name}</span>
-                </button>
-              );
-            })}
+        <div className="flex-1 flex flex-col items-center justify-between min-h-0 gap-2 overflow-hidden">
+          {/* Compact Dual-Mode Bar: Pose Concept OR Real-Time AI Face AR */}
+          <div className="w-full flex items-center gap-2 overflow-x-auto pb-0.5 shrink-0">
+            <div className="shrink-0 flex items-center p-0.5 rounded-full bg-white/[0.08] border border-white/12">
+              <button
+                type="button"
+                onClick={() => setSelectorMode('pose')}
+                className={`px-3 py-1 rounded-full text-[11px] font-black transition ${
+                  selectorMode === 'pose'
+                    ? 'bg-white text-black shadow'
+                    : 'text-zinc-300 hover:text-white'
+                }`}
+              >
+                포즈 컨셉
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectorMode('ar')}
+                className={`flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-black transition ${
+                  selectorMode === 'ar'
+                    ? 'bg-gradient-to-r from-pink-500 to-violet-500 text-white shadow'
+                    : arMaskId !== 'none'
+                      ? 'text-pink-300'
+                      : 'text-zinc-300 hover:text-white'
+                }`}
+              >
+                <Sparkles className="w-3 h-3" />
+                AI 얼굴 AR
+                {arMaskId !== 'none' && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-300" />
+                )}
+              </button>
+            </div>
+
+            {selectorMode === 'pose' ? (
+              POSE_CONCEPTS.map((concept) => {
+                const selected = concept.id === activeConcept.id;
+                return (
+                  <button
+                    key={concept.id}
+                    type="button"
+                    onClick={() => {
+                      onChangeConceptId(concept.id);
+                      setPoseOffset(0);
+                    }}
+                    className={`shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-extrabold border transition active:scale-95 ${
+                      selected
+                        ? `bg-gradient-to-r ${concept.accentGradient} border-white/40 text-white shadow-md`
+                        : 'bg-white/[0.06] border-white/10 text-zinc-300 hover:bg-white/[0.12]'
+                    }`}
+                  >
+                    <span>{concept.emoji}</span>
+                    <span>{concept.name}</span>
+                  </button>
+                );
+              })
+            ) : (
+              FACE_AR_MASKS.map((mask) => {
+                const selected = mask.id === arMaskId;
+                return (
+                  <button
+                    key={mask.id}
+                    type="button"
+                    onClick={() => setArMaskId(mask.id)}
+                    className={`shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-extrabold border transition active:scale-95 ${
+                      selected
+                        ? 'bg-gradient-to-r from-pink-500 to-violet-600 border-pink-300/60 text-white shadow-md'
+                        : 'bg-white/[0.06] border-white/10 text-zinc-300 hover:bg-white/[0.12]'
+                    }`}
+                  >
+                    <span>{mask.emoji}</span>
+                    <span>{mask.name}</span>
+                  </button>
+                );
+              })
+            )}
           </div>
 
           <div
@@ -599,6 +734,20 @@ export const CaptureStage: React.FC<CaptureStageProps> = ({
                   <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-pink-500/80 backdrop-blur-md text-xs font-extrabold">
                     <Video className="w-3.5 h-3.5" />
                     LIVE CLIP
+                  </span>
+                )}
+                {arMaskId !== 'none' && (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/65 backdrop-blur-md border border-pink-400/40 text-xs font-extrabold text-pink-200">
+                    <Sparkles className="w-3.5 h-3.5 text-pink-400" />
+                    {arStatus === 'loading'
+                      ? 'AI 얼굴 인식 로딩 중...'
+                      : arStatus === 'error'
+                        ? 'AI 모델 로딩 실패'
+                        : isDemo
+                          ? 'AI AR 활성 (데모)'
+                          : detectedFaceCount > 0
+                            ? `AI 얼굴 인식 ${detectedFaceCount}명`
+                            : '얼굴을 카메라에 비춰주세요'}
                   </span>
                 )}
               </div>
