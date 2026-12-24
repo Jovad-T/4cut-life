@@ -33,6 +33,7 @@ import {
   smoothFaceAnchors,
 } from '../lib/faceAr';
 import { FACE_AR_MASKS, drawFaceArMasks } from '../lib/faceArMasks';
+import { acquireCameraStream, releaseCameraStream } from '../lib/cameraPool';
 import { playCountdownTick, playShutterSound } from '../lib/sound';
 import { useAspectFitBox } from '../hooks/useTabletViewport';
 import { PoseFigureSvg } from './PoseFigureSvg';
@@ -144,14 +145,11 @@ export const CaptureStage: React.FC<CaptureStageProps> = ({
     };
   }, [arMaskId, isDemo]);
 
-  // Start / restart physical webcam unless in demo mode
+  // Start / reuse approved physical webcam unless in demo mode
   const startCamera = useCallback(async () => {
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((t) => t.stop());
-      streamRef.current = null;
-    }
-
     if (isDemo) {
+      releaseCameraStream();
+      streamRef.current = null;
       setCameraError(null);
       setCameraStatus('ready');
       return;
@@ -160,41 +158,34 @@ export const CaptureStage: React.FC<CaptureStageProps> = ({
     setCameraStatus('initializing');
     setCameraError(null);
 
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      setCameraStatus('error');
-      setCameraError('이 브라우저에서는 카메라 접근이 지원되지 않습니다. HTTPS 또는 localhost에서 실행하거나 데모 카메라를 사용해 주세요.');
-      return;
-    }
-
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: settings.facingMode,
-          width: { ideal: 1280 },
-          height: { ideal: 960 },
-        },
-        audio: false,
-      });
-
+      const stream = await acquireCameraStream(settings.facingMode);
       streamRef.current = stream;
       if (videoRef.current) {
-        videoRef.current.srcObject = stream;
+        if (videoRef.current.srcObject !== stream) {
+          videoRef.current.srcObject = stream;
+        }
         await videoRef.current.play();
       }
       setCameraStatus('ready');
     } catch (err) {
       console.warn('Camera start error:', err);
       setCameraStatus('error');
-      setCameraError('카메라 권한이 거부되었거나 연결된 카메라를 찾을 수 없습니다. 아래 버튼으로 데모 스튜디오 모드를 바로 체험할 수 있어요!');
+      setCameraError(
+        err instanceof Error && err.message.includes('지원되지 않습니다')
+          ? err.message
+          : '카메라 권한이 거부되었거나 연결된 카메라를 찾을 수 없습니다. 아래 버튼으로 데모 스튜디오 모드를 바로 체험할 수 있어요!'
+      );
     }
   }, [isDemo, settings.facingMode]);
 
   useEffect(() => {
     startCamera();
     return () => {
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach((t) => t.stop());
-        streamRef.current = null;
+      // Detach video element on unmount, but keep the approved MediaStream alive in cameraPool
+      // so the next guest does NOT get a repeated iPad Safari permission prompt!
+      if (videoRef.current) {
+        videoRef.current.srcObject = null;
       }
     };
   }, [startCamera]);
