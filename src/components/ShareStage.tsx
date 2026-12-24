@@ -117,7 +117,7 @@ export const ShareStage: React.FC<ShareStageProps> = ({
       </header>
 
       {/* Content Split */}
-      <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+      <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 pb-12">
         <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left: 3 Media Showcase */}
           <section className="lg:col-span-7 flex flex-col bg-white/[0.04] border border-white/10 rounded-3xl p-4 sm:p-5">
@@ -202,7 +202,7 @@ export const ShareStage: React.FC<ShareStageProps> = ({
               {photoSrc && (
                 <a
                   href={session?.files?.photo?.downloadUrl || photoSrc}
-                  download={`${session?.sessionId || '4cut'}-photo.jpg`}
+                  download={session?.files?.photo?.filename || `${session?.sessionId || '4cut'}-photo.jpg`}
                   className="flex items-center justify-center gap-2 py-3 px-3 rounded-2xl bg-white/10 hover:bg-white/18 border border-white/12 text-xs font-extrabold transition"
                 >
                   <Download className="w-4 h-4 text-pink-300" />
@@ -212,7 +212,10 @@ export const ShareStage: React.FC<ShareStageProps> = ({
               {liveVideoSrc && (
                 <a
                   href={session?.files?.liveVideo?.downloadUrl || liveVideoSrc}
-                  download={`${session?.sessionId || '4cut'}-live.webm`}
+                  download={
+                    session?.files?.liveVideo?.filename ||
+                    `${session?.sessionId || '4cut'}-live.mp4`
+                  }
                   className="flex items-center justify-center gap-2 py-3 px-3 rounded-2xl bg-white/10 hover:bg-white/18 border border-white/12 text-xs font-extrabold transition"
                 >
                   <Download className="w-4 h-4 text-violet-300" />
@@ -222,7 +225,10 @@ export const ShareStage: React.FC<ShareStageProps> = ({
               {timelapseSrc && (
                 <a
                   href={session?.files?.timelapseVideo?.downloadUrl || timelapseSrc}
-                  download={`${session?.sessionId || '4cut'}-making.webm`}
+                  download={
+                    session?.files?.timelapseVideo?.filename ||
+                    `${session?.sessionId || '4cut'}-making.mp4`
+                  }
                   className="flex items-center justify-center gap-2 py-3 px-3 rounded-2xl bg-white/10 hover:bg-white/18 border border-white/12 text-xs font-extrabold transition"
                 >
                   <Download className="w-4 h-4 text-cyan-300" />

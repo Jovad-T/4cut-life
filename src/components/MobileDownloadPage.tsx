@@ -1,25 +1,53 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
+  Check,
   Clock,
   Download,
   Film,
   Image as ImageIcon,
+  Loader2,
   Share2,
   Sparkles,
   Video,
 } from 'lucide-react';
-import type { SessionManifest } from '../types/booth';
+import type { SavedFileInfo, SessionManifest } from '../types/booth';
 
 interface MobileDownloadPageProps {
   sessionId: string;
+}
+
+function isIOSBrowser(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  return (
+    /iPad|iPhone|iPod/.test(ua) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  );
+}
+
+function ensureDownloadUrl(file: SavedFileInfo): string {
+  if (file.downloadUrl) return file.downloadUrl;
+  if (file.url.includes('blob.vercel-storage.com')) {
+    return `${file.url}${file.url.includes('?') ? '&' : '?'}download=1`;
+  }
+  return file.url;
 }
 
 export const MobileDownloadPage: React.FC<MobileDownloadPageProps> = ({ sessionId }) => {
   const [session, setSession] = useState<SessionManifest | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [sharingKey, setSharingKey] = useState<string | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [doneKey, setDoneKey] = useState<string | null>(null);
+
+  // Unlock full native page scrolling on smartphones/tablets when viewing /share/:sessionId
+  useEffect(() => {
+    document.documentElement.classList.add('allow-page-scroll');
+    return () => {
+      document.documentElement.classList.remove('allow-page-scroll');
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -51,15 +79,64 @@ export const MobileDownloadPage: React.FC<MobileDownloadPageProps> = ({ sessionI
     };
   }, [sessionId]);
 
-  const handleNativeShare = async (fileKey: 'photo' | 'liveVideo' | 'timelapseVideo', title: string) => {
-    const fileInfo = session?.files?.[fileKey];
-    if (!fileInfo || !navigator.share) return;
+  const handleDownloadFile = async (
+    fileKey: 'photo' | 'liveVideo' | 'timelapseVideo',
+    fileInfo: SavedFileInfo
+  ) => {
+    setBusyKey(`dl-${fileKey}`);
+    const downloadHref = ensureDownloadUrl(fileInfo);
+    const filename = fileInfo.filename || `${sessionId}-${fileKey}`;
 
-    setSharingKey(fileKey);
+    try {
+      // On iOS Safari, direct attachment download URL triggers Safari's native Download prompt cleanly
+      if (isIOSBrowser()) {
+        const a = document.createElement('a');
+        a.href = downloadHref;
+        a.download = filename;
+        a.rel = 'noopener noreferrer';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setDoneKey(`dl-${fileKey}`);
+        window.setTimeout(() => setDoneKey(null), 2200);
+        return;
+      }
+
+      // On Android / Desktop, fetch as Blob so cross-origin files save cleanly with exact filename
+      const res = await fetch(fileInfo.url);
+      if (!res.ok) throw new Error('download fetch failed');
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 4000);
+      setDoneKey(`dl-${fileKey}`);
+      window.setTimeout(() => setDoneKey(null), 2200);
+    } catch {
+      // Fallback to direct download URL if CORS/fetch fails
+      window.location.href = downloadHref;
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleNativeShare = async (
+    fileKey: 'photo' | 'liveVideo' | 'timelapseVideo',
+    fileInfo: SavedFileInfo,
+    title: string
+  ) => {
+    if (!navigator.share) return;
+    setBusyKey(`share-${fileKey}`);
     try {
       const res = await fetch(fileInfo.url);
       const blob = await res.blob();
-      const file = new File([blob], fileInfo.filename, { type: fileInfo.mimeType });
+      const file = new File([blob], fileInfo.filename, {
+        type: fileInfo.mimeType || blob.type,
+      });
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         await navigator.share({
           title,
@@ -75,13 +152,17 @@ export const MobileDownloadPage: React.FC<MobileDownloadPageProps> = ({ sessionI
     } catch {
       // User cancelled share sheet
     } finally {
-      setSharingKey(null);
+      setBusyKey(null);
     }
+  };
+
+  const scrollToSection = (id: string) => {
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   if (loading) {
     return (
-      <div className="min-h-screen w-full bg-[#0b0b10] text-white flex flex-col items-center justify-center p-6 gap-3">
+      <div className="min-h-[100dvh] w-full bg-[#0b0b10] text-white flex flex-col items-center justify-center p-6 gap-3">
         <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-pink-500 to-violet-600 animate-pulse flex items-center justify-center">
           <Sparkles className="w-6 h-6" />
         </div>
@@ -92,7 +173,7 @@ export const MobileDownloadPage: React.FC<MobileDownloadPageProps> = ({ sessionI
 
   if (error || !session) {
     return (
-      <div className="min-h-screen w-full bg-[#0b0b10] text-white flex flex-col items-center justify-center p-6 text-center gap-3">
+      <div className="min-h-[100dvh] w-full bg-[#0b0b10] text-white flex flex-col items-center justify-center p-6 text-center gap-3">
         <AlertCircle className="w-12 h-12 text-rose-400" />
         <h1 className="font-black text-xl">링크를 찾을 수 없어요</h1>
         <p className="text-sm text-zinc-400 max-w-xs">{error}</p>
@@ -111,7 +192,7 @@ export const MobileDownloadPage: React.FC<MobileDownloadPageProps> = ({ sessionI
   const remainingMinutes = Math.max(1, Math.ceil((expiresMs - Date.now()) / 60000));
 
   return (
-    <div className="min-h-screen w-full bg-[radial-gradient(circle_at_top,#22143a_0%,#0b0b12_55%)] text-white px-4 py-6 pb-14 overflow-y-auto">
+    <div className="min-h-[100dvh] w-full bg-[radial-gradient(circle_at_top,#22143a_0%,#0b0b12_55%)] text-white px-4 py-6 pb-20">
       <div className="max-w-md mx-auto space-y-5">
         {/* Header */}
         <header className="text-center space-y-2 pt-2">
@@ -132,9 +213,43 @@ export const MobileDownloadPage: React.FC<MobileDownloadPageProps> = ({ sessionI
           </div>
         </header>
 
+        {/* Quick Jump Pills (shows all 3 downloadable assets immediately) */}
+        <nav className="sticky top-2 z-20 flex items-center justify-center gap-1.5 p-1.5 rounded-2xl bg-[#141422]/90 backdrop-blur-md border border-white/15 shadow-lg">
+          {photo && (
+            <button
+              type="button"
+              onClick={() => scrollToSection('pack-photo')}
+              className="flex-1 py-2 px-2 rounded-xl bg-white/10 hover:bg-white/18 text-[11px] font-extrabold text-pink-200 active:scale-95 transition"
+            >
+              📸 4컷 사진
+            </button>
+          )}
+          {liveVideo && (
+            <button
+              type="button"
+              onClick={() => scrollToSection('pack-live')}
+              className="flex-1 py-2 px-2 rounded-xl bg-white/10 hover:bg-white/18 text-[11px] font-extrabold text-violet-200 active:scale-95 transition"
+            >
+              🎬 움직이는 4컷
+            </button>
+          )}
+          {timelapseVideo && (
+            <button
+              type="button"
+              onClick={() => scrollToSection('pack-making')}
+              className="flex-1 py-2 px-2 rounded-xl bg-white/10 hover:bg-white/18 text-[11px] font-extrabold text-cyan-200 active:scale-95 transition"
+            >
+              ⏱️ 메이킹 영상
+            </button>
+          )}
+        </nav>
+
         {/* 1. High-Res 4-Cut Photo */}
         {photo && (
-          <section className="rounded-3xl bg-white/[0.06] border border-white/12 p-4 backdrop-blur-md space-y-3">
+          <section
+            id="pack-photo"
+            className="scroll-mt-20 rounded-3xl bg-white/[0.06] border border-white/12 p-4 backdrop-blur-md space-y-3"
+          >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 font-extrabold text-sm">
                 <ImageIcon className="w-4 h-4 text-pink-400" />
@@ -152,21 +267,38 @@ export const MobileDownloadPage: React.FC<MobileDownloadPageProps> = ({ sessionI
             </div>
 
             <div className="flex gap-2">
-              <a
-                href={photo.downloadUrl}
-                download={photo.filename}
-                className="flex-1 flex items-center justify-center gap-2 py-3.5 rounded-2xl bg-gradient-to-r from-pink-500 to-violet-600 font-black text-sm shadow-lg shadow-pink-500/25 active:scale-[0.98] transition"
+              <button
+                type="button"
+                onClick={() => handleDownloadFile('photo', photo)}
+                disabled={busyKey === 'dl-photo'}
+                className="flex-1 flex items-center justify-center gap-2 py-3.5 rounded-2xl bg-gradient-to-r from-pink-500 to-violet-600 font-black text-sm shadow-lg shadow-pink-500/25 active:scale-[0.98] transition disabled:opacity-60"
               >
-                <Download className="w-4 h-4" />
-                사진 저장하기
-              </a>
+                {busyKey === 'dl-photo' ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : doneKey === 'dl-photo' ? (
+                  <Check className="w-4 h-4" />
+                ) : (
+                  <Download className="w-4 h-4" />
+                )}
+                {busyKey === 'dl-photo'
+                  ? '저장 중...'
+                  : doneKey === 'dl-photo'
+                    ? '다운로드 시작됨!'
+                    : '사진 저장하기'}
+              </button>
               {canNativeShare && (
                 <button
-                  onClick={() => handleNativeShare('photo', '4컷 인생 사진')}
-                  disabled={sharingKey === 'photo'}
-                  className="px-4 py-3.5 rounded-2xl bg-white/12 border border-white/15 font-bold text-sm active:scale-95 transition"
+                  type="button"
+                  onClick={() => handleNativeShare('photo', photo, '4컷 인생 사진')}
+                  disabled={busyKey === 'share-photo'}
+                  className="flex items-center justify-center gap-1.5 px-4 py-3.5 rounded-2xl bg-white/12 hover:bg-white/20 border border-white/15 font-extrabold text-xs active:scale-95 transition"
                 >
-                  <Share2 className="w-4 h-4" />
+                  {busyKey === 'share-photo' ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Share2 className="w-4 h-4 text-pink-300" />
+                  )}
+                  사진첩/공유
                 </button>
               )}
             </div>
@@ -175,7 +307,10 @@ export const MobileDownloadPage: React.FC<MobileDownloadPageProps> = ({ sessionI
 
         {/* 2. Animated 4-Cut Frame Video */}
         {liveVideo && (
-          <section className="rounded-3xl bg-white/[0.06] border border-white/12 p-4 backdrop-blur-md space-y-3">
+          <section
+            id="pack-live"
+            className="scroll-mt-20 rounded-3xl bg-white/[0.06] border border-white/12 p-4 backdrop-blur-md space-y-3"
+          >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 font-extrabold text-sm">
                 <Film className="w-4 h-4 text-violet-400" />
@@ -197,21 +332,38 @@ export const MobileDownloadPage: React.FC<MobileDownloadPageProps> = ({ sessionI
             </div>
 
             <div className="flex gap-2">
-              <a
-                href={liveVideo.downloadUrl}
-                download={liveVideo.filename}
-                className="flex-1 flex items-center justify-center gap-2 py-3.5 rounded-2xl bg-white/12 hover:bg-white/18 border border-white/15 font-extrabold text-sm active:scale-[0.98] transition"
+              <button
+                type="button"
+                onClick={() => handleDownloadFile('liveVideo', liveVideo)}
+                disabled={busyKey === 'dl-liveVideo'}
+                className="flex-1 flex items-center justify-center gap-2 py-3.5 rounded-2xl bg-white/12 hover:bg-white/18 border border-white/15 font-extrabold text-sm active:scale-[0.98] transition disabled:opacity-60"
               >
-                <Download className="w-4 h-4 text-violet-300" />
-                움직이는 4컷 저장
-              </a>
+                {busyKey === 'dl-liveVideo' ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : doneKey === 'dl-liveVideo' ? (
+                  <Check className="w-4 h-4 text-emerald-400" />
+                ) : (
+                  <Download className="w-4 h-4 text-violet-300" />
+                )}
+                {busyKey === 'dl-liveVideo'
+                  ? '저장 중...'
+                  : doneKey === 'dl-liveVideo'
+                    ? '다운로드 시작됨!'
+                    : '움직이는 4컷 저장'}
+              </button>
               {canNativeShare && (
                 <button
-                  onClick={() => handleNativeShare('liveVideo', '움직이는 4컷 영상')}
-                  disabled={sharingKey === 'liveVideo'}
-                  className="px-4 py-3.5 rounded-2xl bg-white/12 border border-white/15 font-bold text-sm active:scale-95 transition"
+                  type="button"
+                  onClick={() => handleNativeShare('liveVideo', liveVideo, '움직이는 4컷 영상')}
+                  disabled={busyKey === 'share-liveVideo'}
+                  className="flex items-center justify-center gap-1.5 px-4 py-3.5 rounded-2xl bg-white/12 hover:bg-white/20 border border-white/15 font-extrabold text-xs active:scale-95 transition"
                 >
-                  <Share2 className="w-4 h-4" />
+                  {busyKey === 'share-liveVideo' ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Share2 className="w-4 h-4 text-violet-300" />
+                  )}
+                  공유
                 </button>
               )}
             </div>
@@ -220,7 +372,10 @@ export const MobileDownloadPage: React.FC<MobileDownloadPageProps> = ({ sessionI
 
         {/* 3. Full Making Timelapse */}
         {timelapseVideo && (
-          <section className="rounded-3xl bg-white/[0.06] border border-white/12 p-4 backdrop-blur-md space-y-3">
+          <section
+            id="pack-making"
+            className="scroll-mt-20 rounded-3xl bg-white/[0.06] border border-white/12 p-4 backdrop-blur-md space-y-3"
+          >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 font-extrabold text-sm">
                 <Video className="w-4 h-4 text-cyan-400" />
@@ -241,30 +396,50 @@ export const MobileDownloadPage: React.FC<MobileDownloadPageProps> = ({ sessionI
             </div>
 
             <div className="flex gap-2">
-              <a
-                href={timelapseVideo.downloadUrl}
-                download={timelapseVideo.filename}
-                className="flex-1 flex items-center justify-center gap-2 py-3.5 rounded-2xl bg-white/12 hover:bg-white/18 border border-white/15 font-extrabold text-sm active:scale-[0.98] transition"
+              <button
+                type="button"
+                onClick={() => handleDownloadFile('timelapseVideo', timelapseVideo)}
+                disabled={busyKey === 'dl-timelapseVideo'}
+                className="flex-1 flex items-center justify-center gap-2 py-3.5 rounded-2xl bg-white/12 hover:bg-white/18 border border-white/15 font-extrabold text-sm active:scale-[0.98] transition disabled:opacity-60"
               >
-                <Download className="w-4 h-4 text-cyan-300" />
-                메이킹 영상 저장
-              </a>
+                {busyKey === 'dl-timelapseVideo' ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : doneKey === 'dl-timelapseVideo' ? (
+                  <Check className="w-4 h-4 text-emerald-400" />
+                ) : (
+                  <Download className="w-4 h-4 text-cyan-300" />
+                )}
+                {busyKey === 'dl-timelapseVideo'
+                  ? '저장 중...'
+                  : doneKey === 'dl-timelapseVideo'
+                    ? '다운로드 시작됨!'
+                    : '메이킹 영상 저장'}
+              </button>
               {canNativeShare && (
                 <button
-                  onClick={() => handleNativeShare('timelapseVideo', '4컷 촬영 메이킹 영상')}
-                  disabled={sharingKey === 'timelapseVideo'}
-                  className="px-4 py-3.5 rounded-2xl bg-white/12 border border-white/15 font-bold text-sm active:scale-95 transition"
+                  type="button"
+                  onClick={() =>
+                    handleNativeShare('timelapseVideo', timelapseVideo, '4컷 촬영 메이킹 영상')
+                  }
+                  disabled={busyKey === 'share-timelapseVideo'}
+                  className="flex items-center justify-center gap-1.5 px-4 py-3.5 rounded-2xl bg-white/12 hover:bg-white/20 border border-white/15 font-extrabold text-xs active:scale-95 transition"
                 >
-                  <Share2 className="w-4 h-4" />
+                  {busyKey === 'share-timelapseVideo' ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Share2 className="w-4 h-4 text-cyan-300" />
+                  )}
+                  공유
                 </button>
               )}
             </div>
           </section>
         )}
 
-        <p className="text-center text-xs text-zinc-500 leading-relaxed px-3">
-          아이폰(Safari)에서는 사진 이미지를 길게 눌러 &lsquo;사진에 저장&rsquo;하거나, 공유 버튼으로
-          바로 앨범에 저장할 수 있어요.
+        <p className="text-center text-xs text-zinc-400 leading-relaxed px-3">
+          <strong>아이폰(Safari) 저장 팁:</strong> <strong>사진첩/공유</strong> 버튼을 누른 뒤
+          &lsquo;이미지 저장&rsquo; 또는 &lsquo;비디오 저장&rsquo;을 누르면 사진 앱에 바로 저장되며,
+          사진을 길게 눌러 저장할 수도 있어요!
         </p>
       </div>
     </div>

@@ -40,6 +40,18 @@
     padding: 0;
     overflow: hidden;
   }
+
+  /* Native mobile document scrolling for QR download page (/share/:sessionId) */
+  html.allow-page-scroll,
+  html.allow-page-scroll body,
+  html.allow-page-scroll #root {
+    height: auto !important;
+    min-height: 100dvh;
+    overflow-x: hidden;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: auto;
+  }
 }
 
 .font-display {
